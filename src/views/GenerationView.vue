@@ -2,12 +2,12 @@
 import hljs from "highlight.js/lib/core"
 import json from "highlight.js/lib/languages/json"
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue"
-import { runsApi, usesMockRuns } from "@/api/runs.js"
+import { runsApi } from "@/api/runs.js"
+import { int32Max, validateRunConfig } from "@/api/runConfig.js"
 import { findCancelableStage } from "@/api/runStages.js"
 
 hljs.registerLanguage("json", json)
 
-const int32Max = 2147483647
 const form = reactive({ seed: "42", voice_count: 600, sms_count: 400, start_date: "", days: 30, clean: false })
 const countFields = [
     { name: "voice_count", label: "Количество звонков", min: 0, required: true },
@@ -42,6 +42,8 @@ const details = ref(null)
 const manifest = ref(null)
 const manifestDialog = ref(null)
 const lifecycle = new AbortController()
+const unconfirmedCreates = new Map()
+const actionTimers = new Map()
 let listRequest
 let poll
 
@@ -55,6 +57,7 @@ function generation(run) {
 }
 
 async function refreshRuns() {
+    window.clearTimeout(poll)
     listRequest?.abort()
     const controller = new AbortController()
     listRequest = controller
@@ -69,29 +72,35 @@ async function refreshRuns() {
         for (const [id, action] of actions) {
             if (!action.accepted) continue
             const run = items.find(({ run_id }) => run_id === id)
-            if (action.operation === "cancel") {
-                if (!run || !findCancelableStage(run.stages)) actions.delete(id)
-                continue
-            }
             const stage = run?.stages.find(({ stage }) => stage === action.stageName)
-            if (!stage || stage.status !== action.status || stage.attempt !== action.attempt) actions.delete(id)
+            if (!stage || stage.status !== action.status || stage.attempt !== action.attempt) clearAction(id)
         }
     } catch (error) {
         if (!controller.signal.aborted) listError.value = `Не удалось обновить историю. ${error.message}`
     } finally {
-        if (listRequest === controller && !controller.signal.aborted) refreshing.value = false
+        if (listRequest === controller && !controller.signal.aborted) {
+            refreshing.value = false
+            schedulePoll()
+        }
+    }
+}
+
+function schedulePoll() {
+    window.clearTimeout(poll)
+    if (!refreshing.value && !document.hidden && runs.value.some((run) => findCancelableStage(run.stages))) {
+        poll = window.setTimeout(refreshRuns, 3000)
     }
 }
 
 onMounted(() => {
+    document.addEventListener("visibilitychange", schedulePoll)
     refreshRuns()
-    poll = window.setInterval(() => {
-        if (!refreshing.value && !document.hidden) refreshRuns()
-    }, 3000)
 })
 
 onUnmounted(() => {
-    window.clearInterval(poll)
+    document.removeEventListener("visibilitychange", schedulePoll)
+    window.clearTimeout(poll)
+    for (const timer of actionTimers.values()) window.clearTimeout(timer)
     listRequest?.abort()
     lifecycle.abort()
 })
@@ -99,14 +108,20 @@ onUnmounted(() => {
 function createConfig() {
     const { seed, days, ...config } = form
     if (days !== "") config.days = days
-    if (seed === "") return config
-    if (!/^[+-]?\d+$/.test(seed)) throw new Error("Укажите целое число в поле Seed")
+    if (seed !== "") config.seed = seed
 
-    const value = BigInt(seed)
-    if (value < -(2n ** 63n) || value >= 2n ** 63n) throw new Error("Seed выходит за диапазон int64")
-    const number = Number(value)
-    config.seed = Number.isSafeInteger(number) ? number : value.toString()
+    const error = validateRunConfig(config)
+    if (error) throw new Error(error)
+    if (seed !== "") {
+        const value = BigInt(seed)
+        const number = Number(value)
+        config.seed = Number.isSafeInteger(number) ? number : value.toString()
+    }
     return config
+}
+
+function uncertainResult(error) {
+    return error.status === 0 || error.status >= 500 || error.code === "INVALID_RESPONSE"
 }
 
 async function startGeneration() {
@@ -114,29 +129,54 @@ async function startGeneration() {
     creating.value = true
     createError.value = ""
     announcement.value = ""
+    let fingerprint
     try {
         const config = createConfig()
-        const bytes = crypto.getRandomValues(new Uint8Array(16))
-        const requestId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+        fingerprint = JSON.stringify(config)
+        let requestId = unconfirmedCreates.get(fingerprint)
+        if (!requestId) {
+            const bytes = crypto.getRandomValues(new Uint8Array(16))
+            requestId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+            unconfirmedCreates.set(fingerprint, requestId)
+        }
         const { run_id } = await runsApi.create({ request_id: requestId, config }, lifecycle.signal)
         if (lifecycle.signal.aborted) return
 
+        unconfirmedCreates.delete(fingerprint)
         announcement.value = `Запуск №${run_id} принят`
         await refreshRuns()
     } catch (error) {
-        if (!lifecycle.signal.aborted) createError.value = error.message
+        if (lifecycle.signal.aborted) return
+        if (fingerprint && uncertainResult(error)) {
+            createError.value = `${error.message} Результат неизвестен. Повторите отправку с теми же параметрами, чтобы проверить запрос.`
+            await refreshRuns()
+        } else {
+            unconfirmedCreates.delete(fingerprint)
+            createError.value = error.message
+        }
     } finally {
         creating.value = false
     }
 }
 
+function clearAction(id) {
+    window.clearTimeout(actionTimers.get(id))
+    actionTimers.delete(id)
+    actions.delete(id)
+}
+
 async function changeRun(run, operation, stage) {
     const id = run.run_id
-    if (actions.has(id) || (operation === "cancel" ? !findCancelableStage(run.stages) : stage?.status !== "failed"))
-        return
+    const target = operation === "cancel" ? findCancelableStage(run.stages) : stage
+    if (actions.has(id) || !target || (operation === "retry" && target.status !== "failed")) return
 
-    const action = reactive({ operation, accepted: false })
-    if (stage) Object.assign(action, { stageName: stage.stage, status: stage.status, attempt: stage.attempt })
+    const action = {
+        operation,
+        accepted: false,
+        stageName: target.stage,
+        status: target.status,
+        attempt: target.attempt,
+    }
     actions.set(id, action)
     actionErrors.delete(id)
     announcement.value = ""
@@ -146,14 +186,29 @@ async function changeRun(run, operation, stage) {
         if (lifecycle.signal.aborted) return
 
         action.accepted = true
+        actionTimers.set(
+            id,
+            window.setTimeout(() => {
+                clearAction(id)
+                actionErrors.set(
+                    id,
+                    "Сервер ещё не подтвердил изменение состояния. Обновите список перед повтором действия.",
+                )
+            }, 15000),
+        )
         announcement.value =
             operation === "cancel"
                 ? `Отмена №${id} принята`
                 : `Повтор этапа «${stageNames[action.stageName]}» для запуска №${id} принят`
     } catch (error) {
         if (lifecycle.signal.aborted) return
-        actions.delete(id)
-        actionErrors.set(id, error.message)
+        clearAction(id)
+        actionErrors.set(
+            id,
+            uncertainResult(error)
+                ? `${error.message} Результат действия неизвестен. Проверьте текущий статус.`
+                : error.message,
+        )
     }
     await refreshRuns()
 }
@@ -200,8 +255,7 @@ function downloadManifest() {
     <div class="space-y-6">
         <section class="rounded-2xl border border-base-300 bg-base-100 p-5 shadow-sm sm:p-8">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <h1 class="text-2xl font-semibold tracking-tight">Генерация CDR</h1>
-                <span v-if="usesMockRuns" class="badge badge-outline">Демо-режим</span>
+                <h1 class="text-2xl font-semibold tracking-tight">Генерация и медиация</h1>
             </div>
 
             <form class="mt-5 space-y-5" @submit.prevent="startGeneration">
@@ -326,16 +380,14 @@ function downloadManifest() {
                     </div>
 
                     <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
-                        <li v-for="stage in run.stages" :key="stage.stage" class="flex items-center gap-2 text-sm">
-                            <span>{{ stageNames[stage.stage] ?? stage.stage }}</span>
+                        <li v-for="stage in run.stages" :key="stage.stage" class="min-w-0 text-sm">
+                            <span class="mr-2">{{ stageNames[stage.stage] ?? stage.stage }}</span>
                             <span class="badge badge-sm" :class="statuses[stage.status]?.color">
                                 {{ statuses[stage.status]?.label ?? stage.status }}
                             </span>
+                            <p v-if="stage.last_error" class="mt-1 break-words text-error">{{ stage.last_error }}</p>
                         </li>
                     </ul>
-                    <p v-if="generation(run)?.last_error" class="mt-2 text-sm break-words text-error">
-                        {{ generation(run).last_error }}
-                    </p>
                     <p v-if="actionErrors.has(run.run_id)" class="mt-2 text-sm text-error" role="alert">
                         {{ actionErrors.get(run.run_id) }}
                     </p>
@@ -374,12 +426,6 @@ function downloadManifest() {
                                     <strong>{{ stageNames[stage.stage] ?? stage.stage }}</strong>
                                     · попыток: {{ stage.attempt }} · записей: {{ stage.records_count }} · файлов:
                                     {{ stage.files_count }}
-                                    <p
-                                        v-if="stage.stage !== 'generation' && stage.last_error"
-                                        class="break-words text-error"
-                                    >
-                                        {{ stage.last_error }}
-                                    </p>
                                 </li>
                             </ul>
                         </template>

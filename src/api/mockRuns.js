@@ -1,3 +1,5 @@
+import { ApiError } from "./client.js"
+import { validateRunConfig } from "./runConfig.js"
 import { findCancelableStage } from "./runStages.js"
 
 const storageKey = "cdr-generation-runs-v1"
@@ -6,15 +8,22 @@ const stageError = {
     generation: "Демонстрационная ошибка записи CDR",
     mediation: "Демонстрационная ошибка обработки CDR при медиации",
 }
+const failedGenerationId = "demo-failed"
+const failedMediationId = "demo-mediation-failed"
 const stageFailureChance = 0.4
+
+function withDefaults(config) {
+    return { seed: 42, days: 365, clean: false, ...config }
+}
 
 function makeRun(runId, { request_id, config }, status = "running", now = Date.now()) {
     const timestamp = new Date(now).toISOString()
     return {
         run_id: runId,
-        request_id,
+        request_id: request_id ?? null,
+        submitted_config: { ...config },
         seed: config.seed ?? 42,
-        config: { seed: 42, days: 365, ...config },
+        config: withDefaults(config),
         created_at: timestamp,
         stages: [
             {
@@ -71,6 +80,14 @@ function completeStage(run, stage, timestamp) {
     })
 }
 
+function failStage(stage, timestamp) {
+    Object.assign(stage, {
+        status: "failed",
+        last_error: stageError[stage.stage],
+        updated_at: new Date(timestamp).toISOString(),
+    })
+}
+
 function advanceRun(run, now) {
     const [generationStage, mediationStage] = run.stages
     let changed = false
@@ -84,10 +101,9 @@ function advanceRun(run, now) {
         const finishTime = Date.parse(stage.updated_at) + stageDuration[stage.stage]
         if (now < finishTime) continue
 
-        if (Math.random() < stageFailureChance) {
-            stage.status = "failed"
-            stage.last_error = stageError[stage.stage]
-            stage.updated_at = new Date(finishTime).toISOString()
+        const demoRetry = run.request_id === failedGenerationId || run.request_id === failedMediationId
+        if (!demoRetry && Math.random() < stageFailureChance) {
+            failStage(stage, finishTime)
         } else {
             completeStage(run, stage, finishTime)
         }
@@ -104,9 +120,13 @@ function demoRuns() {
     const mediation = finished.stages[1]
     startStage(mediation, now - 115000)
     completeStage(finished, mediation, now - 111000)
-    const failed = makeRun(2, { request_id: "demo-failed", config }, "failed", now - 60000)
-    generation(failed).last_error = stageError.generation
-    return [failed, finished]
+    const failed = makeRun(2, { request_id: failedGenerationId, config }, "running", now - 60000)
+    failStage(generation(failed), now - 55000)
+    const mediationFailure = makeRun(3, { request_id: failedMediationId, config }, "running", now - 30000)
+    completeStage(mediationFailure, generation(mediationFailure), now - 25000)
+    startStage(mediationFailure.stages[1], now - 25000)
+    failStage(mediationFailure.stages[1], now - 21000)
+    return [mediationFailure, failed, finished]
 }
 
 function saveRuns(runs) {
@@ -126,22 +146,38 @@ function readRuns() {
 }
 
 function findRun(runs, id) {
-    const run = runs.find(({ run_id }) => run_id === id)
-    if (!run) throw new Error("Запуск не найден")
+    const run = runs.find(({ run_id }) => String(run_id) === String(id))
+    if (!run) throw new ApiError(404, "NOT_FOUND", "Запуск не найден")
     return run
 }
 
 export const mockRuns = {
     async list() {
-        return { items: readRuns().map(({ config, ...summary }) => summary) }
+        return { items: readRuns().map(({ config, submitted_config, ...summary }) => summary) }
     },
     async get(id) {
-        return findRun(readRuns(), id)
+        const { submitted_config, ...details } = findRun(readRuns(), id)
+        return details
     },
     async create(request) {
+        const validationError = validateRunConfig(request?.config)
+        if (validationError) throw new ApiError(400, "INVALID_REQUEST", validationError)
+        if (request.request_id != null && typeof request.request_id !== "string") {
+            throw new ApiError(400, "INVALID_REQUEST", "request_id должен быть строкой.")
+        }
         const runs = readRuns()
-        const existing = runs.find(({ request_id }) => request_id === request.request_id)
-        if (existing) return { run_id: existing.run_id, status: generation(existing).status }
+        const existing =
+            request.request_id == null ? null : runs.find(({ request_id }) => request_id === request.request_id)
+        if (existing) {
+            // Older histories only contain the configuration with defaults already applied.
+            const original = existing.submitted_config ?? withDefaults(existing.config)
+            const submitted = existing.submitted_config ? request.config : withDefaults(request.config)
+            const fields = new Set([...Object.keys(original), ...Object.keys(submitted)])
+            if ([...fields].some((field) => original[field] !== submitted[field])) {
+                throw new ApiError(409, "CONFLICT", "Этот request_id уже использован с другими параметрами.")
+            }
+            return { run_id: existing.run_id, status: generation(existing).status }
+        }
 
         const id = (runs[0]?.run_id ?? 0) + 1
         runs.unshift(makeRun(id, request))
@@ -151,7 +187,7 @@ export const mockRuns = {
     async cancel(id) {
         const runs = readRuns()
         const stage = findCancelableStage(findRun(runs, id).stages)
-        if (!stage) throw new Error("Этот запуск уже завершился")
+        if (!stage) throw new ApiError(409, "INVALID_STATE", "У запуска нет выполняющегося этапа.")
         stage.status = "canceled"
         stage.updated_at = new Date().toISOString()
         saveRuns(runs)
@@ -161,8 +197,8 @@ export const mockRuns = {
         const runs = readRuns()
         const run = findRun(runs, id)
         const stage = run.stages.find(({ stage }) => stage === stageName)
-        if (!stage) throw new Error("Этап не найден")
-        if (stage.status !== "failed") throw new Error("Повтор доступен после ошибки этапа")
+        if (!stage) throw new ApiError(400, "INVALID_REQUEST", "Неизвестный этап.")
+        if (stage.status !== "failed") throw new ApiError(409, "INVALID_STATE", "Повтор доступен после ошибки этапа.")
 
         startStage(stage, Date.now())
         saveRuns(runs)
@@ -170,7 +206,9 @@ export const mockRuns = {
     },
     async manifest(id) {
         const run = findRun(readRuns(), id)
-        if (generation(run).status !== "succeeded") throw new Error("Манифест ещё не сформирован")
+        if (generation(run).status !== "succeeded") {
+            throw new ApiError(409, "INVALID_STATE", "Манифест ещё не сформирован.")
+        }
 
         const { seed, ...config } = run.config
         return {

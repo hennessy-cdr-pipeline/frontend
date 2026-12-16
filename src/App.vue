@@ -1,6 +1,8 @@
 <script setup>
+import ApiHealth from "@/components/ApiHealth.vue"
+
 const sections = [
-    { name: "generation", label: "Генерация CDR", routerPath: "/generation" },
+    { name: "generation", label: "Генерация и медиация", routerPath: "/generation" },
     { name: "mediation", label: "Медиация", routerPath: "/mediation" },
     { name: "udr-queries", label: "UDR запросы", routerPath: "/udr-queries" },
 ]
@@ -27,6 +29,7 @@ const sections = [
                         </RouterLink>
                     </div>
                 </nav>
+                <ApiHealth />
             </div>
         </header>
 
