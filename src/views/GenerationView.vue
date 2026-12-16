@@ -143,7 +143,7 @@ async function startGeneration() {
         if (lifecycle.signal.aborted) return
 
         unconfirmedCreates.delete(fingerprint)
-        announcement.value = `Запуск №${run_id} принят`
+        announcement.value = `Запуск принят (run_id: ${run_id})`
         await refreshRuns()
     } catch (error) {
         if (lifecycle.signal.aborted) return
@@ -330,7 +330,7 @@ function downloadManifest() {
                 <li v-for="run in runs" :key="run.run_id" class="py-4 last:pb-0">
                     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
                         <div>
-                            <h3 class="font-semibold">Запуск №{{ run.run_id }}</h3>
+                            <h3 class="font-semibold">Запуск (run_id: {{ run.run_id }})</h3>
                             <time class="text-xs text-base-content/70" :datetime="run.created_at">
                                 {{ dateFormatter.format(new Date(run.created_at)) }} (МСК)
                             </time>
