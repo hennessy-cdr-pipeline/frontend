@@ -2,6 +2,7 @@
 import { computed, onUnmounted, reactive, ref } from "vue"
 import { getMonthlyUdr, getSubscriberUdr } from "@/api/udr.js"
 import JsonPreview from "@/components/JsonPreview.vue"
+import SubscriberDirectory from "@/components/SubscriberDirectory.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
 const filterFields = [
@@ -225,5 +226,6 @@ onUnmounted(() => request?.abort())
                 <JsonPreview :text="result.text" class="max-h-96" aria-label="JSON-ответ UDR" />
             </div>
         </section>
+        <SubscriberDirectory />
     </div>
 </template>

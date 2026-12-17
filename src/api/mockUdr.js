@@ -1,26 +1,20 @@
 import { ApiError } from "./client.js"
 import { mockRuns } from "./mockRuns.js"
+import { mockSubscribers } from "./mockSubscribers.js"
 import { isSuccessfulRun } from "./runStages.js"
 
 const controlDate = "2026-04-01"
-const subscribers = [
-    {
-        msisdn: "79161234567",
-        events: [
-            { hour: 0, type: "voice", direction: "incoming", duration: 120 },
-            { hour: 1, type: "voice", direction: "incoming", duration: 120, partner: "262-01" },
-            { hour: 2, type: "voice", direction: "outgoing", duration: 120 },
-        ],
-    },
-    {
-        msisdn: "79001112233",
-        events: [
-            { hour: 1, type: "sms", direction: "incoming" },
-            { hour: 3, type: "sms", direction: "outgoing", partner: "262-01" },
-        ],
-    },
-    { msisdn: "79001112244", events: [] },
-]
+const subscriberEvents = {
+    79161234567: [
+        { hour: 0, type: "voice", direction: "incoming", duration: 120 },
+        { hour: 1, type: "voice", direction: "incoming", duration: 120, partner: "262-01" },
+        { hour: 2, type: "voice", direction: "outgoing", duration: 120 },
+    ],
+    79001112233: [
+        { hour: 1, type: "sms", direction: "incoming" },
+        { hour: 3, type: "sms", direction: "outgoing", partner: "262-01" },
+    ],
+}
 
 function monthlyPeriod(month) {
     const start = new Date(`${month}-01T00:00:00Z`)
@@ -57,11 +51,11 @@ function reportEvents(events, config, period, filters) {
 }
 
 function report(subscriber, config, period, filters) {
-    const events = reportEvents(subscriber.events, config, period, filters)
+    const events = reportEvents(subscriberEvents[subscriber.msisdn] ?? [], config, period, filters)
     const result = {
         msisdn: subscriber.msisdn,
         period,
-        home_plmn: { mcc: "250", mnc: "01" },
+        home_plmn: { mcc: subscriber.mcc, mnc: subscriber.mnc },
         voice: {
             incoming: { events: 0, duration_sec: 0 },
             outgoing: { events: 0, duration_sec: 0 },
@@ -117,13 +111,13 @@ async function reportConfig(runId) {
 export async function listMockMonthlyUdr({ month, run_id, ...filters }) {
     const config = await reportConfig(run_id)
     const period = monthlyPeriod(month)
-    const items = subscribers.map((subscriber) => report(subscriber, config, period, filters))
+    const items = mockSubscribers.map((subscriber) => report(subscriber, config, period, filters))
     return { items: items.filter(({ source_record_count }) => source_record_count > 0) }
 }
 
 export async function getMockSubscriberUdr(msisdn, { month, from = null, to = null, run_id, ...filters }) {
     const config = await reportConfig(run_id)
-    const subscriber = subscribers.find((item) => item.msisdn === msisdn)
+    const subscriber = mockSubscribers.find((item) => item.msisdn === msisdn)
     if (!subscriber) throw new ApiError(404, "NOT_FOUND", "Абонент не найден.")
 
     return report(subscriber, config, month ? monthlyPeriod(month) : { from, to }, filters)
