@@ -2,6 +2,7 @@
 import { onUnmounted, ref } from "vue"
 import { listSubscribers, subscriberFields } from "@/api/subscribers.js"
 import JsonPreview from "@/components/JsonPreview.vue"
+import { downloadJson } from "@/utils/downloadJson.js"
 
 const directory = ref(null)
 const view = ref("table")
@@ -57,6 +58,14 @@ onUnmounted(() => lifecycle.abort())
                     JSON
                 </button>
             </div>
+            <button
+                v-if="directory"
+                type="button"
+                class="btn btn-outline"
+                @click="downloadJson(directory.text, 'subscribers.json')"
+            >
+                Скачать JSON
+            </button>
         </div>
 
         <p v-if="loading" class="mt-4 text-sm" role="status">Загрузка справочника…</p>
