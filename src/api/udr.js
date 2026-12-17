@@ -53,11 +53,21 @@ function filterQuery({ type = "", direction = "", roaming = "" }) {
     return Object.fromEntries(Object.entries({ type, direction, roaming }).filter(([, value]) => value !== ""))
 }
 
+function runQuery(runId) {
+    if (runId === undefined) return {}
+    const id = Number.isSafeInteger(runId) ? String(runId) : runId
+    const value = typeof id === "string" && /^\d+$/.test(id) ? BigInt(id) : 0n
+    if (value < 1n || value > 9223372036854775807n) {
+        throw new ApiError(400, "INVALID_REQUEST", "run_id должен быть положительным целым числом в диапазоне int64.")
+    }
+    return { run_id: value.toString() }
+}
+
 export async function getMonthlyUdr(options, signal) {
     const { month } = options
     validateMonth(month)
 
-    const params = { month, ...filterQuery(options) }
+    const params = { month, ...filterQuery(options), ...runQuery(options.runId) }
     const query = new URLSearchParams(params)
     const text = usesMockApi
         ? JSON.stringify(await listMockMonthlyUdr(params), null, 2)
@@ -76,7 +86,7 @@ export async function getSubscriberUdr(msisdn, options, signal) {
         throw new ApiError(400, "INVALID_REQUEST", "Укажите номер абонента из 1–15 цифр без знака +.")
     }
 
-    const params = { ...periodQuery(options), ...filterQuery(options) }
+    const params = { ...periodQuery(options), ...filterQuery(options), ...runQuery(options.runId) }
     const query = new URLSearchParams(params).toString()
     const endpoint = `${path}/${encodeURIComponent(msisdn)}`
     const text = usesMockApi

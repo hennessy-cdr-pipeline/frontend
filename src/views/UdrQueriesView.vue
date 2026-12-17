@@ -37,6 +37,7 @@ const form = reactive({
     month: "",
     from: "",
     to: "",
+    runId: "",
     filters: { type: "", direction: "", roaming: "" },
 })
 const individual = computed(() => form.scope === "subscriber")
@@ -48,6 +49,7 @@ const parameters = computed(() => {
           ? { from: form.from, to: form.to }
           : {}
     const options = { ...period, ...form.filters }
+    if (form.runId) options.runId = form.runId
     return individual.value ? { msisdn: form.msisdn, ...options } : options
 })
 const requestKey = computed(() => JSON.stringify(parameters.value))
@@ -84,14 +86,15 @@ async function loadReport() {
 
         const subject = msisdn ? ` абонента ${msisdn}` : ""
         const filePeriod = options.month || (options.from ? "period" : "all-time")
+        const runSuffix = options.runId ? `-run-${options.runId}` : ""
         const filters = filterFields
             .map(({ name, options: values }) => values.find(({ value }) => value === options[name])?.label)
             .filter(Boolean)
         result.value = {
             ...report,
             title: `Отчёт${subject} ${describePeriod(options)}`,
-            filename: `udr-${msisdn ?? "all"}-${filePeriod}.json`,
-            filters,
+            filename: `udr-${msisdn ?? "all"}-${filePeriod}${runSuffix}.json`,
+            criteria: [options.runId ? `run_id: ${options.runId}` : "Последний успешный запуск", ...filters],
         }
     } catch (reason) {
         if (!controller.signal.aborted) error.value = reason.message
@@ -176,6 +179,19 @@ onUnmounted(() => request?.abort())
                         />
                     </label>
                 </template>
+                <label class="fieldset pb-0">
+                    <span class="text-sm font-medium">Запуск (run_id)</span>
+                    <input
+                        v-model.trim="form.runId"
+                        class="input w-full"
+                        type="text"
+                        name="run_id"
+                        inputmode="numeric"
+                        pattern="[0-9]+"
+                        placeholder="Последний успешный"
+                        title="Введите числовой ID запуска"
+                    />
+                </label>
                 <label v-for="field in filterFields" :key="field.name" class="fieldset pb-0">
                     <span class="text-sm font-medium">{{ field.label }}</span>
                     <select v-model="form.filters[field.name]" :name="field.name" class="select">
@@ -204,9 +220,7 @@ onUnmounted(() => request?.abort())
                         Скачать JSON
                     </button>
                 </div>
-                <p v-if="result.filters.length" class="text-sm text-base-content/70">
-                    {{ result.filters.join(" · ") }}
-                </p>
+                <p class="text-sm text-base-content/70">{{ result.criteria.join(" · ") }}</p>
                 <p v-if="result.count === 0" class="text-sm" role="status">По выбранным условиям данных нет.</p>
                 <JsonPreview :text="result.text" class="max-h-96" aria-label="JSON-ответ UDR" />
             </div>

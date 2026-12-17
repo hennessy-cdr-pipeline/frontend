@@ -1,5 +1,6 @@
 import { ApiError } from "./client.js"
 import { mockRuns } from "./mockRuns.js"
+import { isSuccessfulRun } from "./runStages.js"
 
 const controlDate = "2026-04-01"
 const subscribers = [
@@ -94,29 +95,34 @@ function report(subscriber, config, period, filters) {
     return result
 }
 
-async function latestSuccessfulConfig() {
+async function reportConfig(runId) {
     const { items: runs } = await mockRuns.list()
-    const successful = runs.filter(({ stages }) =>
-        ["generation", "mediation"].every((name) =>
-            stages.some(({ stage, status }) => stage === name && status === "succeeded"),
-        ),
-    )
-    if (!successful.length) throw new ApiError(409, "INVALID_STATE", "Нет запусков с двумя успешными этапами.")
-
-    const latest = successful.reduce((left, right) => (left.run_id > right.run_id ? left : right))
-    const { config } = await mockRuns.get(latest.run_id)
+    const selected =
+        runId === undefined
+            ? runs
+                  .filter(isSuccessfulRun)
+                  .reduce((latest, run) => (!latest || BigInt(run.run_id) > BigInt(latest.run_id) ? run : latest), null)
+            : runs.find(({ run_id }) => String(run_id) === runId)
+    if (!selected) {
+        if (runId !== undefined) throw new ApiError(404, "NOT_FOUND", "Запуск не найден.")
+        throw new ApiError(409, "INVALID_STATE", "Нет запусков с двумя успешными этапами.")
+    }
+    if (!isSuccessfulRun(selected)) {
+        throw new ApiError(409, "INVALID_STATE", "Выбранный запуск ещё не прошёл оба этапа успешно.")
+    }
+    const { config } = await mockRuns.get(selected.run_id)
     return config
 }
 
-export async function listMockMonthlyUdr({ month, ...filters }) {
-    const config = await latestSuccessfulConfig()
+export async function listMockMonthlyUdr({ month, run_id, ...filters }) {
+    const config = await reportConfig(run_id)
     const period = monthlyPeriod(month)
     const items = subscribers.map((subscriber) => report(subscriber, config, period, filters))
     return { items: items.filter(({ source_record_count }) => source_record_count > 0) }
 }
 
-export async function getMockSubscriberUdr(msisdn, { month, from = null, to = null, ...filters }) {
-    const config = await latestSuccessfulConfig()
+export async function getMockSubscriberUdr(msisdn, { month, from = null, to = null, run_id, ...filters }) {
+    const config = await reportConfig(run_id)
     const subscriber = subscribers.find((item) => item.msisdn === msisdn)
     if (!subscriber) throw new ApiError(404, "NOT_FOUND", "Абонент не найден.")
 
