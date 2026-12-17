@@ -4,6 +4,32 @@ import { getMonthlyUdr, getSubscriberUdr } from "@/api/udr.js"
 import JsonPreview from "@/components/JsonPreview.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
+const filterFields = [
+    {
+        name: "type",
+        label: "Тип услуги",
+        options: [
+            { value: "voice", label: "Звонки" },
+            { value: "sms", label: "SMS" },
+        ],
+    },
+    {
+        name: "direction",
+        label: "Направление",
+        options: [
+            { value: "incoming", label: "Входящие" },
+            { value: "outgoing", label: "Исходящие" },
+        ],
+    },
+    {
+        name: "roaming",
+        label: "Роуминг",
+        options: [
+            { value: true, label: "В роуминге" },
+            { value: false, label: "Вне роуминга" },
+        ],
+    },
+]
 const form = reactive({
     scope: "all",
     msisdn: "",
@@ -11,6 +37,7 @@ const form = reactive({
     month: "",
     from: "",
     to: "",
+    filters: { type: "", direction: "", roaming: "" },
 })
 const individual = computed(() => form.scope === "subscriber")
 const showMonth = computed(() => !individual.value || form.period === "month")
@@ -20,7 +47,8 @@ const parameters = computed(() => {
         : form.period === "range"
           ? { from: form.from, to: form.to }
           : {}
-    return individual.value ? { msisdn: form.msisdn, ...period } : period
+    const options = { ...period, ...form.filters }
+    return individual.value ? { msisdn: form.msisdn, ...options } : options
 })
 const requestKey = computed(() => JSON.stringify(parameters.value))
 const pendingKey = ref(null)
@@ -38,7 +66,7 @@ async function loadReport() {
     const key = requestKey.value
     if (key === pendingKey.value) return
     const submitted = parameters.value
-    const { msisdn, ...period } = submitted
+    const { msisdn, ...options } = submitted
 
     request?.abort()
     const controller = new AbortController()
@@ -50,16 +78,20 @@ async function loadReport() {
     try {
         const report =
             msisdn === undefined
-                ? await getMonthlyUdr(period.month, controller.signal)
-                : await getSubscriberUdr(msisdn, period, controller.signal)
+                ? await getMonthlyUdr(options, controller.signal)
+                : await getSubscriberUdr(msisdn, options, controller.signal)
         if (controller.signal.aborted) return
 
         const subject = msisdn ? ` абонента ${msisdn}` : ""
-        const filePeriod = period.month || (period.from ? "period" : "all-time")
+        const filePeriod = options.month || (options.from ? "period" : "all-time")
+        const filters = filterFields
+            .map(({ name, options: values }) => values.find(({ value }) => value === options[name])?.label)
+            .filter(Boolean)
         result.value = {
             ...report,
-            title: `Отчёт${subject} ${describePeriod(period)}`,
+            title: `Отчёт${subject} ${describePeriod(options)}`,
             filename: `udr-${msisdn ?? "all"}-${filePeriod}.json`,
+            filters,
         }
     } catch (reason) {
         if (!controller.signal.aborted) error.value = reason.message
@@ -144,6 +176,15 @@ onUnmounted(() => request?.abort())
                         />
                     </label>
                 </template>
+                <label v-for="field in filterFields" :key="field.name" class="fieldset pb-0">
+                    <span class="text-sm font-medium">{{ field.label }}</span>
+                    <select v-model="form.filters[field.name]" :name="field.name" class="select">
+                        <option value="">Все</option>
+                        <option v-for="option in field.options" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                        </option>
+                    </select>
+                </label>
                 <button class="btn btn-primary" type="submit" :disabled="pendingKey === requestKey">
                     Получить UDR
                 </button>
@@ -163,7 +204,10 @@ onUnmounted(() => request?.abort())
                         Скачать JSON
                     </button>
                 </div>
-                <p v-if="result.count === 0" class="text-sm" role="status">За этот месяц данных нет.</p>
+                <p v-if="result.filters.length" class="text-sm text-base-content/70">
+                    {{ result.filters.join(" · ") }}
+                </p>
+                <p v-if="result.count === 0" class="text-sm" role="status">По выбранным условиям данных нет.</p>
                 <JsonPreview :text="result.text" class="max-h-96" aria-label="JSON-ответ UDR" />
             </div>
         </section>

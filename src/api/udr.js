@@ -40,12 +40,27 @@ function periodQuery({ month, from, to }) {
     return { from: start, to: end }
 }
 
-export async function getMonthlyUdr(month, signal) {
+function filterQuery({ type = "", direction = "", roaming = "" }) {
+    if (!["", "voice", "sms"].includes(type)) {
+        throw new ApiError(400, "INVALID_REQUEST", "Неизвестный тип услуги.")
+    }
+    if (!["", "incoming", "outgoing"].includes(direction)) {
+        throw new ApiError(400, "INVALID_REQUEST", "Неизвестное направление.")
+    }
+    if (roaming !== "" && typeof roaming !== "boolean") {
+        throw new ApiError(400, "INVALID_REQUEST", "Некорректное значение фильтра роуминга.")
+    }
+    return Object.fromEntries(Object.entries({ type, direction, roaming }).filter(([, value]) => value !== ""))
+}
+
+export async function getMonthlyUdr(options, signal) {
+    const { month } = options
     validateMonth(month)
 
-    const query = new URLSearchParams({ month })
+    const params = { month, ...filterQuery(options) }
+    const query = new URLSearchParams(params)
     const text = usesMockApi
-        ? JSON.stringify(await listMockMonthlyUdr(month), null, 2)
+        ? JSON.stringify(await listMockMonthlyUdr(params), null, 2)
         : await request(`${path}?${query}`, { signal, raw: true })
     const { items } = JSON.parse(text) ?? {}
     if (!Array.isArray(items)) {
@@ -56,12 +71,12 @@ export async function getMonthlyUdr(month, signal) {
     return { text, count: items.length }
 }
 
-export async function getSubscriberUdr(msisdn, period, signal) {
+export async function getSubscriberUdr(msisdn, options, signal) {
     if (typeof msisdn !== "string" || !/^[0-9]{1,15}$/.test(msisdn)) {
         throw new ApiError(400, "INVALID_REQUEST", "Укажите номер абонента из 1–15 цифр без знака +.")
     }
 
-    const params = periodQuery(period)
+    const params = { ...periodQuery(options), ...filterQuery(options) }
     const query = new URLSearchParams(params).toString()
     const endpoint = `${path}/${encodeURIComponent(msisdn)}`
     const text = usesMockApi

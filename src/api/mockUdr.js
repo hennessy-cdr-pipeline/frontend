@@ -3,9 +3,22 @@ import { mockRuns } from "./mockRuns.js"
 
 const controlDate = "2026-04-01"
 const subscribers = [
-    { msisdn: "79161234567", callHours: [0, 1, 2], messageHours: [] },
-    { msisdn: "79001112233", callHours: [], messageHours: [1, 3] },
-    { msisdn: "79001112244", callHours: [], messageHours: [] },
+    {
+        msisdn: "79161234567",
+        events: [
+            { hour: 0, type: "voice", direction: "incoming", duration: 120 },
+            { hour: 1, type: "voice", direction: "incoming", duration: 120, partner: "262-01" },
+            { hour: 2, type: "voice", direction: "outgoing", duration: 120 },
+        ],
+    },
+    {
+        msisdn: "79001112233",
+        events: [
+            { hour: 1, type: "sms", direction: "incoming" },
+            { hour: 3, type: "sms", direction: "outgoing", partner: "262-01" },
+        ],
+    },
+    { msisdn: "79001112244", events: [] },
 ]
 
 function monthlyPeriod(month) {
@@ -15,45 +28,70 @@ function monthlyPeriod(month) {
     return { from: start.toISOString(), to: end.toISOString() }
 }
 
-function report(subscriber, config, period) {
+function eventsOnDate(events, date) {
+    const midnight = Date.parse(`${date}T00:00:00Z`)
+    return events.map((event) => ({ ...event, timestamp: midnight + event.hour * 3600000 }))
+}
+
+function reportEvents(events, config, period, filters) {
     const from = period.from === null ? -Infinity : Date.parse(period.from)
     const to = period.to === null ? Infinity : Date.parse(period.to)
-    const startsInControlMonth = config.start_date.slice(0, 7) === controlDate.slice(0, 7)
+    const samples = eventsOnDate(events, controlDate)
 
-    function countOnDate(hours, date) {
-        const midnight = Date.parse(`${date}T00:00:00Z`)
-        return hours.filter((hour) => {
-            const timestamp = midnight + hour * 3600000
-            return timestamp >= from && timestamp < to
-        }).length
+    // Apply generation limits before filtering so a filter cannot introduce extra events.
+    if (config.start_date.slice(0, 7) !== controlDate.slice(0, 7)) {
+        const voice = events.filter(({ type }) => type === "voice").slice(0, config.voice_count)
+        const sms = events.filter(({ type }) => type === "sms").slice(0, config.sms_count)
+        samples.push(...eventsOnDate([...voice, ...sms], config.start_date))
     }
 
-    function countEvents(hours, limit) {
-        const controlCount = countOnDate(hours, controlDate)
-        // Every successful mock run has the same April records for manual checks.
-        if (startsInControlMonth) return controlCount
-        return controlCount + countOnDate(hours.slice(0, limit), config.start_date)
-    }
-    const calls = countEvents(subscriber.callHours, config.voice_count)
-    const messages = countEvents(subscriber.messageHours, config.sms_count)
+    return samples.filter(
+        ({ timestamp, type, direction, partner }) =>
+            timestamp >= from &&
+            timestamp < to &&
+            (filters.type === undefined || filters.type === type) &&
+            (filters.direction === undefined || filters.direction === direction) &&
+            (filters.roaming === undefined || filters.roaming === Boolean(partner)),
+    )
+}
 
-    return {
+function report(subscriber, config, period, filters) {
+    const events = reportEvents(subscriber.events, config, period, filters)
+    const result = {
         msisdn: subscriber.msisdn,
         period,
         home_plmn: { mcc: "250", mnc: "01" },
         voice: {
-            incoming: { events: calls, duration_sec: calls * 120 },
+            incoming: { events: 0, duration_sec: 0 },
             outgoing: { events: 0, duration_sec: 0 },
             failed_attempts: 0,
         },
-        sms: { incoming: 0, outgoing: messages },
+        sms: { incoming: 0, outgoing: 0 },
         roaming: { events: 0, duration_sec: 0, partner_plmns: [] },
-        source_record_count: calls + messages,
+        source_record_count: events.length,
         duplicates_skipped: 0,
         partial_records_merged: 0,
         partials_incomplete: false,
         late_records_included: 0,
     }
+
+    const partners = new Set()
+    for (const { type, direction, duration = 0, partner } of events) {
+        if (type === "voice") {
+            const voice = result.voice[direction]
+            voice.events++
+            voice.duration_sec += duration
+        } else {
+            result.sms[direction]++
+        }
+        if (partner) {
+            result.roaming.events++
+            result.roaming.duration_sec += duration
+            partners.add(partner)
+        }
+    }
+    result.roaming.partner_plmns = [...partners]
+    return result
 }
 
 async function latestSuccessfulConfig() {
@@ -70,17 +108,17 @@ async function latestSuccessfulConfig() {
     return config
 }
 
-export async function listMockMonthlyUdr(month) {
+export async function listMockMonthlyUdr({ month, ...filters }) {
     const config = await latestSuccessfulConfig()
     const period = monthlyPeriod(month)
-    const items = subscribers.map((subscriber) => report(subscriber, config, period))
+    const items = subscribers.map((subscriber) => report(subscriber, config, period, filters))
     return { items: items.filter(({ source_record_count }) => source_record_count > 0) }
 }
 
-export async function getMockSubscriberUdr(msisdn, { month, from = null, to = null }) {
+export async function getMockSubscriberUdr(msisdn, { month, from = null, to = null, ...filters }) {
     const config = await latestSuccessfulConfig()
     const subscriber = subscribers.find((item) => item.msisdn === msisdn)
     if (!subscriber) throw new ApiError(404, "NOT_FOUND", "Абонент не найден.")
 
-    return report(subscriber, config, month ? monthlyPeriod(month) : { from, to })
+    return report(subscriber, config, month ? monthlyPeriod(month) : { from, to }, filters)
 }
