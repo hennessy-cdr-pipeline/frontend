@@ -1,15 +1,52 @@
 import { ApiError, request, usesMockApi } from "./client.js"
-import { listMockMonthlyUdr } from "./mockUdr.js"
+import { getMockSubscriberUdr, listMockMonthlyUdr } from "./mockUdr.js"
 
-export async function getMonthlyUdr(month, signal) {
+const path = "/api/v1/udr"
+
+function validateMonth(month) {
     if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) {
         throw new ApiError(400, "INVALID_REQUEST", "Укажите отчётный месяц в формате ГГГГ-ММ.")
     }
+}
+
+function utcBoundary(value) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) {
+        throw new ApiError(400, "INVALID_REQUEST", "Укажите обе границы периода в UTC.")
+    }
+
+    const dateTime = value.length === 16 ? `${value}:00` : value
+    const timestamp = new Date(`${dateTime}Z`)
+    if (Number.isNaN(timestamp.getTime()) || timestamp.toISOString().slice(0, 19) !== dateTime) {
+        throw new ApiError(400, "INVALID_REQUEST", "Укажите корректные даты и время в UTC.")
+    }
+    return `${dateTime}Z`
+}
+
+function periodQuery({ month, from, to }) {
+    if (month !== undefined) {
+        validateMonth(month)
+        if (from !== undefined || to !== undefined) {
+            throw new ApiError(400, "INVALID_REQUEST", "Укажите месяц или границы периода.")
+        }
+        return { month }
+    }
+    if (from === undefined && to === undefined) return {}
+
+    const start = utcBoundary(from)
+    const end = utcBoundary(to)
+    if (start >= end) {
+        throw new ApiError(400, "INVALID_REQUEST", "Конец периода должен быть позже начала.")
+    }
+    return { from: start, to: end }
+}
+
+export async function getMonthlyUdr(month, signal) {
+    validateMonth(month)
 
     const query = new URLSearchParams({ month })
     const text = usesMockApi
         ? JSON.stringify(await listMockMonthlyUdr(month), null, 2)
-        : await request(`/api/v1/udr?${query}`, { signal, raw: true })
+        : await request(`${path}?${query}`, { signal, raw: true })
     const { items } = JSON.parse(text) ?? {}
     if (!Array.isArray(items)) {
         throw new ApiError(200, "INVALID_RESPONSE", "Сервер вернул отчёт в неожиданном формате.")
@@ -17,4 +54,23 @@ export async function getMonthlyUdr(month, signal) {
 
     // Keep the original text so preview and download preserve every int64 digit.
     return { text, count: items.length }
+}
+
+export async function getSubscriberUdr(msisdn, period, signal) {
+    if (typeof msisdn !== "string" || !/^[0-9]{1,15}$/.test(msisdn)) {
+        throw new ApiError(400, "INVALID_REQUEST", "Укажите номер абонента из 1–15 цифр без знака +.")
+    }
+
+    const params = periodQuery(period)
+    const query = new URLSearchParams(params).toString()
+    const endpoint = `${path}/${encodeURIComponent(msisdn)}`
+    const text = usesMockApi
+        ? JSON.stringify(await getMockSubscriberUdr(msisdn, params), null, 2)
+        : await request(query ? `${endpoint}?${query}` : endpoint, { signal, raw: true })
+    const report = JSON.parse(text)
+    if (report?.msisdn !== msisdn) {
+        throw new ApiError(200, "INVALID_RESPONSE", "Сервер вернул отчёт в неожиданном формате.")
+    }
+
+    return { text }
 }

@@ -1,33 +1,70 @@
 <script setup>
-import { onUnmounted, ref } from "vue"
-import { getMonthlyUdr } from "@/api/udr.js"
+import { computed, onUnmounted, reactive, ref } from "vue"
+import { getMonthlyUdr, getSubscriberUdr } from "@/api/udr.js"
 import JsonPreview from "@/components/JsonPreview.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
-const month = ref("")
-const loadingMonth = ref("")
+const form = reactive({
+    scope: "all",
+    msisdn: "",
+    period: "month",
+    month: "",
+    from: "",
+    to: "",
+})
+const individual = computed(() => form.scope === "subscriber")
+const showMonth = computed(() => !individual.value || form.period === "month")
+const parameters = computed(() => {
+    const period = showMonth.value
+        ? { month: form.month }
+        : form.period === "range"
+          ? { from: form.from, to: form.to }
+          : {}
+    return individual.value ? { msisdn: form.msisdn, ...period } : period
+})
+const requestKey = computed(() => JSON.stringify(parameters.value))
+const pendingKey = ref(null)
 const error = ref("")
 const result = ref(null)
 let request
 
+function describePeriod({ month, from, to }) {
+    if (month) return `за ${month}`
+    if (from && to) return `с ${from.replace("T", " ")} до ${to.replace("T", " ")} (UTC)`
+    return "за всё время"
+}
+
 async function loadReport() {
-    const submittedMonth = month.value
-    if (loadingMonth.value && submittedMonth === loadingMonth.value) return
+    const key = requestKey.value
+    if (key === pendingKey.value) return
+    const submitted = parameters.value
+    const { msisdn, ...period } = submitted
 
     request?.abort()
     const controller = new AbortController()
     request = controller
-    loadingMonth.value = submittedMonth
+    pendingKey.value = key
     error.value = ""
     result.value = null
 
     try {
-        const report = await getMonthlyUdr(submittedMonth, controller.signal)
-        if (!controller.signal.aborted) result.value = { ...report, month: submittedMonth }
+        const report =
+            msisdn === undefined
+                ? await getMonthlyUdr(period.month, controller.signal)
+                : await getSubscriberUdr(msisdn, period, controller.signal)
+        if (controller.signal.aborted) return
+
+        const subject = msisdn ? ` абонента ${msisdn}` : ""
+        const filePeriod = period.month || (period.from ? "period" : "all-time")
+        result.value = {
+            ...report,
+            title: `Отчёт${subject} ${describePeriod(period)}`,
+            filename: `udr-${msisdn ?? "all"}-${filePeriod}.json`,
+        }
     } catch (reason) {
         if (!controller.signal.aborted) error.value = reason.message
     } finally {
-        if (request === controller) loadingMonth.value = ""
+        if (request === controller) pendingKey.value = null
     }
 }
 
@@ -39,13 +76,43 @@ onUnmounted(() => request?.abort())
         <h1 class="text-2xl font-semibold tracking-tight">UDR запросы</h1>
 
         <section class="rounded-2xl border border-base-300 bg-base-100 p-5 shadow-sm sm:p-8">
-            <h2 class="text-xl font-semibold">UDR всех абонентов</h2>
+            <h2 class="text-xl font-semibold">{{ individual ? "UDR одного абонента" : "UDR всех абонентов" }}</h2>
 
             <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="loadReport">
                 <label class="fieldset pb-0">
+                    <span class="text-sm font-medium">Абоненты</span>
+                    <select v-model="form.scope" name="scope" class="select">
+                        <option value="all">Все абоненты</option>
+                        <option value="subscriber">Один абонент</option>
+                    </select>
+                </label>
+                <template v-if="individual">
+                    <label class="fieldset pb-0">
+                        <span class="text-sm font-medium">Номер абонента (MSISDN)</span>
+                        <input
+                            v-model.trim="form.msisdn"
+                            class="input w-full"
+                            name="msisdn"
+                            inputmode="numeric"
+                            pattern="[0-9]{1,15}"
+                            maxlength="15"
+                            title="От 1 до 15 цифр без знака +"
+                            required
+                        />
+                    </label>
+                    <label class="fieldset pb-0">
+                        <span class="text-sm font-medium">Период</span>
+                        <select v-model="form.period" name="period" class="select">
+                            <option value="month">Месяц</option>
+                            <option value="range">Произвольный период</option>
+                            <option value="all-time">Всё время</option>
+                        </select>
+                    </label>
+                </template>
+                <label v-if="showMonth" class="fieldset pb-0">
                     <span class="text-sm font-medium">Отчётный месяц (UTC)</span>
                     <input
-                        v-model="month"
+                        v-model="form.month"
                         class="input w-full"
                         type="month"
                         name="month"
@@ -53,21 +120,45 @@ onUnmounted(() => request?.abort())
                         required
                     />
                 </label>
-                <button class="btn btn-primary" type="submit" :disabled="loadingMonth !== '' && month === loadingMonth">
+                <template v-else-if="form.period === 'range'">
+                    <label class="fieldset pb-0">
+                        <span class="text-sm font-medium">Начало периода (UTC, включительно)</span>
+                        <input
+                            v-model="form.from"
+                            class="input w-full"
+                            type="datetime-local"
+                            name="from"
+                            step="1"
+                            required
+                        />
+                    </label>
+                    <label class="fieldset pb-0">
+                        <span class="text-sm font-medium">Конец периода (UTC, исключительно)</span>
+                        <input
+                            v-model="form.to"
+                            class="input w-full"
+                            type="datetime-local"
+                            name="to"
+                            step="1"
+                            required
+                        />
+                    </label>
+                </template>
+                <button class="btn btn-primary" type="submit" :disabled="pendingKey === requestKey">
                     Получить UDR
                 </button>
             </form>
 
-            <p v-if="loadingMonth" class="mt-4 text-sm" role="status">Загрузка отчёта за {{ loadingMonth }}…</p>
+            <p v-if="pendingKey" class="mt-4 text-sm" role="status">Загрузка отчёта…</p>
             <p v-else-if="error" class="mt-4 text-sm text-error" role="alert">{{ error }}</p>
 
             <div v-if="result" class="mt-5 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h3 class="font-semibold">Отчёт за {{ result.month }}</h3>
+                    <h3 class="font-semibold">{{ result.title }}</h3>
                     <button
                         class="btn btn-outline btn-sm"
                         type="button"
-                        @click="downloadJson(result.text, `udr-all-${result.month}.json`)"
+                        @click="downloadJson(result.text, result.filename)"
                     >
                         Скачать JSON
                     </button>
