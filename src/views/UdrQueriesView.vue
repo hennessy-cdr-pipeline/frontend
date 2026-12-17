@@ -1,8 +1,10 @@
 <script setup>
 import { computed, onUnmounted, reactive, ref } from "vue"
+import { msisdnPattern } from "@/api/msisdn.js"
 import { getMonthlyUdr, getSubscriberUdr } from "@/api/udr.js"
 import JsonPreview from "@/components/JsonPreview.vue"
 import SubscriberDirectory from "@/components/SubscriberDirectory.vue"
+import SubscriberLookup from "@/components/SubscriberLookup.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
 const filterFields = [
@@ -130,7 +132,7 @@ onUnmounted(() => request?.abort())
                             class="input w-full"
                             name="msisdn"
                             inputmode="numeric"
-                            pattern="[0-9]{1,15}"
+                            :pattern="msisdnPattern"
                             maxlength="15"
                             title="От 1 до 15 цифр без знака +"
                             required
@@ -227,5 +229,6 @@ onUnmounted(() => request?.abort())
             </div>
         </section>
         <SubscriberDirectory />
+        <SubscriberLookup />
     </div>
 </template>

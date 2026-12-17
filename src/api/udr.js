@@ -1,5 +1,6 @@
 import { ApiError, request, usesMockApi } from "./client.js"
 import { getMockSubscriberUdr, listMockMonthlyUdr } from "./mockUdr.js"
+import { validateMsisdn } from "./msisdn.js"
 
 const path = "/api/v1/udr"
 
@@ -82,9 +83,7 @@ export async function getMonthlyUdr(options, signal) {
 }
 
 export async function getSubscriberUdr(msisdn, options, signal) {
-    if (typeof msisdn !== "string" || !/^[0-9]{1,15}$/.test(msisdn)) {
-        throw new ApiError(400, "INVALID_REQUEST", "Укажите номер абонента из 1–15 цифр без знака +.")
-    }
+    validateMsisdn(msisdn)
 
     const params = { ...periodQuery(options), ...filterQuery(options), ...runQuery(options.runId) }
     const query = new URLSearchParams(params).toString()
