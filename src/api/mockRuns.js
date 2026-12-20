@@ -2,7 +2,7 @@ import { ApiError } from "./client.js"
 import { validateRunConfig } from "./runConfig.js"
 import { findCancelableStage } from "./runStages.js"
 
-const storageKey = "cdr-generation-runs-v1"
+const storageKey = "cdr-generation-runs"
 const stageDuration = { generation: 5000, mediation: 4000 }
 const stageError = {
     generation: "Демонстрационная ошибка записи CDR",
@@ -169,9 +169,8 @@ export const mockRuns = {
         const existing =
             request.request_id == null ? null : runs.find(({ request_id }) => request_id === request.request_id)
         if (existing) {
-            // Older histories only contain the configuration with defaults already applied.
-            const original = existing.submitted_config ?? withDefaults(existing.config)
-            const submitted = existing.submitted_config ? request.config : withDefaults(request.config)
+            const original = existing.submitted_config
+            const submitted = request.config
             const fields = new Set([...Object.keys(original), ...Object.keys(submitted)])
             if ([...fields].some((field) => original[field] !== submitted[field])) {
                 throw new ApiError(409, "CONFLICT", "Этот request_id уже использован с другими параметрами.")

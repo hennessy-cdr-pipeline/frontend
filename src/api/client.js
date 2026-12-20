@@ -1,9 +1,7 @@
 const env = import.meta.env ?? {}
-const explicitBase = env.VITE_API_BASE_URL?.trim().replace(/\/+$/, "")
-const legacyRunsUrl = env.VITE_RUNS_API_URL?.trim().replace(/\/+$/, "")
-const base = explicitBase ?? legacyRunsUrl?.replace(/\/api\/v1\/runs$/, "") ?? ""
+const base = env.VITE_API_BASE_URL?.trim().replace(/\/+$/, "") ?? ""
 
-export const usesMockApi = env.VITE_API_MODE ? env.VITE_API_MODE === "mock" : !base && !legacyRunsUrl
+export const usesMockApi = env.VITE_API_MODE ? env.VITE_API_MODE === "mock" : !base
 
 export class ApiError extends Error {
     constructor(status, code, message) {
@@ -30,10 +28,7 @@ function parseJson(text) {
 }
 
 export async function request(path, { method = "GET", body, signal, raw = false, acceptError } = {}) {
-    const runsPath = "/api/v1/runs"
-    const useLegacyEndpoint =
-        explicitBase === undefined && legacyRunsUrl && (path === runsPath || path.startsWith(runsPath + "/"))
-    const url = useLegacyEndpoint ? legacyRunsUrl + path.slice(runsPath.length) : base + path
+    const url = base + path
     const timeout = AbortSignal.timeout(15000)
     const serialized = body === undefined ? undefined : stringifyRun(body)
     const headers = { Accept: "application/json" }
