@@ -3,15 +3,19 @@ import { getMockSubscriberUdr, listMockMonthlyUdr } from "./mockUdr.js"
 import { validateMsisdn } from "./msisdn.js"
 
 const path = "/api/v1/udr"
+const INT64_MAX = (1n << 63n) - 1n
+const reportMonthPattern = /^[0-9]{4}-(0[1-9]|1[0-2])$/
+const utcDateTimeWithoutZonePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/
+const unsignedDecimalIntegerPattern = /^\d+$/
 
 function validateMonth(month) {
-    if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    if (!reportMonthPattern.test(month)) {
         throw new ApiError(400, "INVALID_REQUEST", "Укажите отчётный месяц в формате ГГГГ-ММ.")
     }
 }
 
 function utcBoundary(value) {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) {
+    if (!utcDateTimeWithoutZonePattern.test(value)) {
         throw new ApiError(400, "INVALID_REQUEST", "Укажите обе границы периода в UTC.")
     }
 
@@ -57,8 +61,8 @@ function filterQuery({ type = "", direction = "", roaming = "" }) {
 function runQuery(runId) {
     if (runId === undefined) return {}
     const id = Number.isSafeInteger(runId) ? String(runId) : runId
-    const value = typeof id === "string" && /^\d+$/.test(id) ? BigInt(id) : 0n
-    if (value < 1n || value > 9223372036854775807n) {
+    const value = typeof id === "string" && unsignedDecimalIntegerPattern.test(id) ? BigInt(id) : 0n
+    if (value < 1n || value > INT64_MAX) {
         throw new ApiError(400, "INVALID_REQUEST", "run_id должен быть положительным целым числом в диапазоне int64.")
     }
     return { run_id: value.toString() }
