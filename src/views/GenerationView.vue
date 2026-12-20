@@ -1,12 +1,10 @@
 <script setup>
-import hljs from "highlight.js/lib/core"
-import json from "highlight.js/lib/languages/json"
-import { computed, onMounted, onUnmounted, reactive, ref } from "vue"
+import { onMounted, onUnmounted, reactive, ref } from "vue"
 import { runsApi } from "@/api/runs.js"
 import { int32Max, validateRunConfig } from "@/api/runConfig.js"
 import { findCancelableStage } from "@/api/runStages.js"
-
-hljs.registerLanguage("json", json)
+import JsonPreview from "@/components/JsonPreview.vue"
+import { downloadJson } from "@/utils/downloadJson.js"
 
 const form = reactive({ seed: "42", voice_count: 600, sms_count: 400, start_date: "", days: 30, clean: false })
 const countFields = [
@@ -46,11 +44,6 @@ const unconfirmedCreates = new Map()
 const actionTimers = new Map()
 let listRequest
 let poll
-
-const highlightedManifest = computed(() => {
-    const content = manifest.value?.content
-    return content && content.length < 100000 ? hljs.highlight(content, { language: "json" }).value : ""
-})
 
 function generation(run) {
     return run.stages.find(({ stage }) => stage === "generation")
@@ -242,12 +235,7 @@ async function openManifest(id) {
 
 function downloadManifest() {
     const { id, content } = manifest.value
-    const url = URL.createObjectURL(new Blob([content], { type: "application/json" }))
-    const link = document.createElement("a")
-    link.href = url
-    link.download = `manifest-${id}.json`
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadJson(content, `manifest-${id}.json`)
 }
 </script>
 
@@ -440,12 +428,12 @@ function downloadManifest() {
                 <h2 id="manifest-title" class="text-lg font-semibold">Манифест запуска №{{ manifest?.id }}</h2>
                 <p v-if="manifest?.loading" class="mt-4 text-sm" role="status">Загрузка манифеста…</p>
                 <p v-else-if="manifest?.error" class="mt-4 text-sm text-error" role="alert">{{ manifest.error }}</p>
-                <pre
+                <JsonPreview
                     v-else-if="manifest?.content"
-                    class="mt-4 max-h-[50vh] overflow-auto rounded-lg bg-slate-950 p-4 text-sm text-slate-200"
-                    tabindex="0"
+                    :text="manifest.content"
+                    class="mt-4 max-h-[50vh]"
                     aria-label="Содержимое манифеста"
-                ><code v-if="highlightedManifest" v-html="highlightedManifest"></code><code v-else>{{ manifest.content }}</code></pre>
+                />
                 <div class="modal-action flex-wrap">
                     <button
                         v-if="manifest?.error"
@@ -467,21 +455,3 @@ function downloadManifest() {
         </dialog>
     </div>
 </template>
-
-<style scoped>
-:deep(.hljs-attr) {
-    color: var(--color-sky-300);
-}
-
-:deep(.hljs-string) {
-    color: var(--color-emerald-300);
-}
-
-:deep(.hljs-number) {
-    color: var(--color-amber-300);
-}
-
-:deep(.hljs-literal) {
-    color: var(--color-violet-300);
-}
-</style>
