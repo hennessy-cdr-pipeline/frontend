@@ -17,6 +17,28 @@ npm run dev
 
 На localhost поднимется сервер, порт будет написан в консоли
 
+### Запуск в Docker
+
+Фронтенд будет доступен на [http://localhost:8080](http://localhost:8080).
+
+**Mock API** включён по умолчанию.
+
+```bash
+docker build -t cdr-frontend:mock .
+docker run --rm -p 127.0.0.1:8080:80 cdr-frontend:mock
+```
+
+**HTTP API** требует запущенного бэкенда с эндпоинтами из `openapi.yaml`. Передайте при сборке адрес API, доступный из браузера. В примере бэкенд слушает порт `8090` на том же компьютере.
+
+```bash
+docker build -t cdr-frontend:http \
+  --build-arg VITE_API_MODE=http \
+  --build-arg VITE_API_BASE_URL=http://localhost:8090 .
+docker run --rm -p 127.0.0.1:8080:80 cdr-frontend:http
+```
+
+Для API на другом origin бэкенд должен разрешить `http://localhost:8080` через CORS. Если прокси обслуживает `/api/` и `/health` на том же origin, достаточно передать `--build-arg VITE_API_MODE=http`. Vite подставляет эти параметры при сборке образа.
+
 ## Демо-режим и данные mock API
 
 По умолчанию обе страницы работают с mock API в браузере. Чтобы явно включить этот режим, запустите
