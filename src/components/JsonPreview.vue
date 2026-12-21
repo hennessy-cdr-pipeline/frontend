@@ -9,7 +9,8 @@ const props = defineProps({
 
 hljs.registerLanguage("json", json)
 
-const highlighted = computed(() => hljs.highlight(props.text, { language: "json" }).value)
+const formatted = computed(() => JSON.stringify(JSON.parse(props.text), null, 2))
+const highlighted = computed(() => hljs.highlight(formatted.value, { language: "json" }).value)
 </script>
 
 <template>
