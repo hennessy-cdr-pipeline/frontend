@@ -1,16 +1,30 @@
 <script setup>
 import { onMounted, onUnmounted, reactive, ref } from "vue"
 import { runsApi } from "@/api/runs.js"
-import { int32Max, validateRunConfig } from "@/api/runConfig.js"
+import { daysMax, daysMin, defaultDays, defaultSeed, int32Max, validateRunConfig } from "@/api/runConfig.js"
 import { findCancelableStage } from "@/api/runStages.js"
 import JsonPreview from "@/components/JsonPreview.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
-const form = reactive({ seed: "42", voice_count: 600, sms_count: 400, start_date: "", days: 30, clean: false })
+const form = reactive({
+    seed: String(defaultSeed),
+    voice_count: 600,
+    sms_count: 400,
+    start_date: "",
+    days: 30,
+    clean: false,
+})
 const countFields = [
-    { name: "voice_count", label: "Количество звонков", min: 0, required: true },
-    { name: "sms_count", label: "Количество SMS", min: 0, required: true },
-    { name: "days", label: "Количество дней", min: 1, required: false },
+    { name: "voice_count", label: "Количество звонков за весь период", min: 0, max: int32Max, required: true },
+    { name: "sms_count", label: "Количество SMS за весь период", min: 0, max: int32Max, required: true },
+    {
+        name: "days",
+        label: "Количество дней",
+        min: daysMin,
+        max: daysMax,
+        placeholder: `По умолчанию ${defaultDays}`,
+        required: false,
+    },
 ]
 const statuses = {
     pending: { label: "В ожидании", color: "badge-ghost" },
@@ -99,7 +113,8 @@ onUnmounted(() => {
 })
 
 function createConfig() {
-    const { seed, days, ...config } = form
+    const { seed, days, voice_count, sms_count, start_date, clean } = form
+    const config = { voice_count, sms_count, start_date, clean }
     if (days !== "") config.days = days
     if (seed !== "") config.seed = seed
 
@@ -249,7 +264,7 @@ function downloadManifest() {
             <form class="mt-5 space-y-5" @submit.prevent="startGeneration">
                 <div class="grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
                     <label class="fieldset">
-                        <span class="text-sm font-medium">Дата начала</span>
+                        <span class="text-sm font-medium">Дата начала (МСК)</span>
                         <input
                             v-model="form.start_date"
                             class="input w-full"
@@ -267,7 +282,8 @@ function downloadManifest() {
                             type="number"
                             :name="field.name"
                             :min="field.min"
-                            :max="int32Max"
+                            :max="field.max"
+                            :placeholder="field.placeholder"
                             :required="field.required"
                             step="1"
                         />
@@ -280,6 +296,7 @@ function downloadManifest() {
                             name="seed"
                             inputmode="numeric"
                             maxlength="20"
+                            :placeholder="`По умолчанию ${defaultSeed}`"
                         />
                     </label>
                     <label class="flex items-center gap-3 self-end py-2 text-sm font-medium">

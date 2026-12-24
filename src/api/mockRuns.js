@@ -1,5 +1,5 @@
 import { ApiError } from "./client.js"
-import { validateRunConfig } from "./runConfig.js"
+import { defaultDays, defaultSeed, validateRunConfig } from "./runConfig.js"
 import { findCancelableStage } from "./runStages.js"
 
 const storageKey = "cdr-generation-runs"
@@ -13,7 +13,7 @@ const failedMediationId = "demo-mediation-failed"
 const stageFailureChance = 0.4
 
 function withDefaults(config) {
-    return { seed: 42, days: 365, clean: false, ...config }
+    return { seed: defaultSeed, days: defaultDays, clean: false, ...config }
 }
 
 function makeRun(runId, { request_id, config }, status = "running", now = Date.now()) {
@@ -22,7 +22,7 @@ function makeRun(runId, { request_id, config }, status = "running", now = Date.n
         run_id: runId,
         request_id: request_id ?? null,
         submitted_config: { ...config },
-        seed: config.seed ?? 42,
+        seed: config.seed ?? defaultSeed,
         config: withDefaults(config),
         created_at: timestamp,
         stages: [
@@ -162,6 +162,9 @@ export const mockRuns = {
     async create(request) {
         const validationError = validateRunConfig(request?.config)
         if (validationError) throw new ApiError(400, "INVALID_REQUEST", validationError)
+        if (Object.keys(request).some((field) => field !== "request_id" && field !== "config")) {
+            throw new ApiError(400, "INVALID_REQUEST", "В запросе на создание запуска есть неизвестные поля.")
+        }
         if (request.request_id != null && typeof request.request_id !== "string") {
             throw new ApiError(400, "INVALID_REQUEST", "request_id должен быть строкой.")
         }
