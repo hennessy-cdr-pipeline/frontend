@@ -2,11 +2,20 @@
 import { onMounted, onUnmounted, reactive, ref } from "vue"
 import { defectFields } from "@/api/defectConfig.js"
 import { runsApi } from "@/api/runs.js"
-import { daysMax, daysMin, defaultDays, defaultSeed, int32Max, validateRunConfig } from "@/api/runConfig.js"
+import {
+    daysMax,
+    daysMin,
+    defaultDays,
+    defaultSeed,
+    int32Max,
+    runConfigFingerprint,
+    validateRunConfig,
+} from "@/api/runConfig.js"
 import { findCancelableStage } from "@/api/runStages.js"
 import DefectConfigEditor from "@/components/DefectConfigEditor.vue"
 import JsonPreview from "@/components/JsonPreview.vue"
 import LoadProfileEditor from "@/components/LoadProfileEditor.vue"
+import RunConfigDetails from "@/components/RunConfigDetails.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
 const form = reactive({
@@ -158,7 +167,7 @@ async function startGeneration() {
     let fingerprint
     try {
         const config = createConfig()
-        fingerprint = JSON.stringify(config)
+        fingerprint = runConfigFingerprint(config)
         let requestId = unconfirmedCreates.get(fingerprint)
         if (!requestId) {
             const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -421,32 +430,7 @@ function downloadManifest() {
                     <div v-if="details?.id === run.run_id" class="mt-4 rounded-lg bg-base-200 p-4 text-sm">
                         <p v-if="details.error" role="alert" class="text-error">{{ details.error }}</p>
                         <template v-else-if="details.data">
-                            <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                <div>
-                                    <dt class="text-base-content/70">Дата начала</dt>
-                                    <dd>{{ details.data.config.start_date }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Количество дней</dt>
-                                    <dd>{{ details.data.config.days ?? "—" }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Seed</dt>
-                                    <dd>{{ run.seed }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Звонки</dt>
-                                    <dd>{{ details.data.config.voice_count }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">SMS</dt>
-                                    <dd>{{ details.data.config.sms_count }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Чистые данные</dt>
-                                    <dd>{{ details.data.config.clean ? "Да" : "Нет" }}</dd>
-                                </div>
-                            </dl>
+                            <RunConfigDetails :config="details.data.config" :seed="details.data.seed" />
                             <ul class="mt-3 space-y-1 border-t border-base-300 pt-3">
                                 <li v-for="stage in run.stages" :key="stage.stage">
                                     <strong>{{ stageNames[stage.stage] ?? stage.stage }}</strong>

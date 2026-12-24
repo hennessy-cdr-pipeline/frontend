@@ -1,5 +1,5 @@
 import { ApiError } from "./client.js"
-import { defaultDays, defaultSeed, validateRunConfig } from "./runConfig.js"
+import { defaultDays, defaultSeed, runConfigFingerprint, validateRunConfig } from "./runConfig.js"
 import { findCancelableStage } from "./runStages.js"
 
 const storageKey = "cdr-generation-runs"
@@ -21,9 +21,9 @@ function makeRun(runId, { request_id, config }, status = "running", now = Date.n
     return {
         run_id: runId,
         request_id: request_id ?? null,
-        submitted_config: { ...config },
+        submitted_config: structuredClone(config),
         seed: config.seed ?? defaultSeed,
-        config: withDefaults(config),
+        config: withDefaults(structuredClone(config)),
         created_at: timestamp,
         stages: [
             {
@@ -172,10 +172,7 @@ export const mockRuns = {
         const existing =
             request.request_id == null ? null : runs.find(({ request_id }) => request_id === request.request_id)
         if (existing) {
-            const original = existing.submitted_config
-            const submitted = request.config
-            const fields = new Set([...Object.keys(original), ...Object.keys(submitted)])
-            if ([...fields].some((field) => original[field] !== submitted[field])) {
+            if (runConfigFingerprint(existing.submitted_config) !== runConfigFingerprint(request.config)) {
                 throw new ApiError(409, "CONFLICT", "Этот request_id уже использован с другими параметрами.")
             }
             return { run_id: existing.run_id, status: generation(existing).status }

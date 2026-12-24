@@ -9,6 +9,23 @@ export const defaultSeed = 42
 
 const configFields = ["voice_count", "sms_count", "start_date", "days", "seed", "clean", "load_profile", "defects"]
 
+export function runConfigFingerprint(config) {
+    return JSON.stringify(config, (key, value) => {
+        // Normalize the int64 seed without converting it to a potentially rounded Number.
+        if (key === "seed" && value !== undefined) return BigInt(value).toString()
+
+        // JSON object keys are unordered. Keep array order, as in the server's JSONB comparison.
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+            return Object.fromEntries(
+                Object.keys(value)
+                    .sort()
+                    .map((field) => [field, value[field]]),
+            )
+        }
+        return value
+    })
+}
+
 export function validateRunConfig(config) {
     const date = config?.start_date
     const timestamp = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date) : null
