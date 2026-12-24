@@ -1,3 +1,4 @@
+import { validateDefectConfig } from "./defectConfig.js"
 import { validateLoadProfile } from "./loadProfile.js"
 
 export const int32Max = 2147483647
@@ -37,6 +38,11 @@ export function validateRunConfig(config) {
 
     if (config.load_profile !== undefined) {
         const error = validateLoadProfile(config.load_profile)
+        if (error) return error
+    }
+
+    if (config.defects !== undefined) {
+        const error = validateDefectConfig(config.defects)
         if (error) return error
     }
 

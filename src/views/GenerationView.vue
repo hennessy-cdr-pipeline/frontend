@@ -1,8 +1,10 @@
 <script setup>
 import { onMounted, onUnmounted, reactive, ref } from "vue"
+import { defectFields } from "@/api/defectConfig.js"
 import { runsApi } from "@/api/runs.js"
 import { daysMax, daysMin, defaultDays, defaultSeed, int32Max, validateRunConfig } from "@/api/runConfig.js"
 import { findCancelableStage } from "@/api/runStages.js"
+import DefectConfigEditor from "@/components/DefectConfigEditor.vue"
 import JsonPreview from "@/components/JsonPreview.vue"
 import LoadProfileEditor from "@/components/LoadProfileEditor.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
@@ -17,6 +19,7 @@ const form = reactive({
 })
 const customLoadProfile = ref(false)
 const loadProfile = ref({})
+const defects = ref(Object.fromEntries(defectFields.map(({ name }) => [name, ""])))
 const countFields = [
     { name: "voice_count", label: "Количество звонков за весь период", min: 0, max: int32Max, required: true },
     { name: "sms_count", label: "Количество SMS за весь период", min: 0, max: int32Max, required: true },
@@ -127,6 +130,10 @@ function createConfig() {
                 intervals.map((interval) => ({ ...interval })),
             ]),
         )
+    }
+    if (!clean) {
+        const selectedDefects = Object.fromEntries(Object.entries(defects.value).filter(([, value]) => value !== ""))
+        if (Object.keys(selectedDefects).length > 0) config.defects = selectedDefects
     }
 
     const error = validateRunConfig(config)
@@ -317,6 +324,7 @@ function downloadManifest() {
                 </div>
 
                 <LoadProfileEditor v-model="loadProfile" v-model:enabled="customLoadProfile" />
+                <DefectConfigEditor v-model="defects" :clean="form.clean" />
 
                 <div class="flex flex-wrap items-center gap-3">
                     <button class="btn btn-primary" type="submit" :disabled="creating">

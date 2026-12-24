@@ -16,7 +16,7 @@ function removeInterval(day, index) {
 </script>
 
 <template>
-    <fieldset class="space-y-4 rounded-lg border border-base-300 p-4">
+    <fieldset class="space-y-4 rounded-lg border border-base-content/30 p-4">
         <legend class="px-2 text-base font-semibold">Недельное расписание нагрузки</legend>
 
         <label class="fieldset max-w-xs">

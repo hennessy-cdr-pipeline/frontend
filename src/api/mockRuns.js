@@ -212,10 +212,19 @@ export const mockRuns = {
             throw new ApiError(409, "INVALID_STATE", "Манифест ещё не сформирован.")
         }
 
-        const { seed, ...config } = run.config
+        const { seed, start_date, days, voice_count, sms_count, clean } = run.config
+        const config = {
+            start_date,
+            days,
+            voice_count,
+            sms_count,
+            clean,
+            window: "hour",
+            subscribers_sha256: "0".repeat(64),
+        }
         return {
             seed,
-            config: { ...config, window: "hour", subscribers_sha256: "0".repeat(64) },
+            config,
             files: manifestFiles(config),
         }
     },
