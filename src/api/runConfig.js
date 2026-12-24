@@ -1,3 +1,5 @@
+import { validateLoadProfile } from "./loadProfile.js"
+
 export const int32Max = 2147483647
 export const daysMin = 30
 export const daysMax = 365
@@ -31,6 +33,11 @@ export function validateRunConfig(config) {
 
     if (config.clean !== undefined && typeof config.clean !== "boolean") {
         return "Поле clean должно быть логическим значением."
+    }
+
+    if (config.load_profile !== undefined) {
+        const error = validateLoadProfile(config.load_profile)
+        if (error) return error
     }
 
     const seed = config.seed

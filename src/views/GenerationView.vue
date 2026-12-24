@@ -4,6 +4,7 @@ import { runsApi } from "@/api/runs.js"
 import { daysMax, daysMin, defaultDays, defaultSeed, int32Max, validateRunConfig } from "@/api/runConfig.js"
 import { findCancelableStage } from "@/api/runStages.js"
 import JsonPreview from "@/components/JsonPreview.vue"
+import LoadProfileEditor from "@/components/LoadProfileEditor.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
 const form = reactive({
@@ -14,6 +15,8 @@ const form = reactive({
     days: 30,
     clean: false,
 })
+const customLoadProfile = ref(false)
+const loadProfile = ref({})
 const countFields = [
     { name: "voice_count", label: "Количество звонков за весь период", min: 0, max: int32Max, required: true },
     { name: "sms_count", label: "Количество SMS за весь период", min: 0, max: int32Max, required: true },
@@ -117,6 +120,14 @@ function createConfig() {
     const config = { voice_count, sms_count, start_date, clean }
     if (days !== "") config.days = days
     if (seed !== "") config.seed = seed
+    if (customLoadProfile.value) {
+        config.load_profile = Object.fromEntries(
+            Object.entries(loadProfile.value).map(([day, intervals]) => [
+                day,
+                intervals.map((interval) => ({ ...interval })),
+            ]),
+        )
+    }
 
     const error = validateRunConfig(config)
     if (error) throw new Error(error)
@@ -304,6 +315,8 @@ function downloadManifest() {
                         Чистые данные
                     </label>
                 </div>
+
+                <LoadProfileEditor v-model="loadProfile" v-model:enabled="customLoadProfile" />
 
                 <div class="flex flex-wrap items-center gap-3">
                     <button class="btn btn-primary" type="submit" :disabled="creating">
