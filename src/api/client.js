@@ -50,6 +50,8 @@ export async function request(path, { method = "GET", body, signal, raw = false,
         throw new ApiError(0, "NETWORK_ERROR", "Не удалось связаться с сервером.")
     }
 
+    if (response.status === 204) return raw ? "" : null
+
     let data
     try {
         data = raw && response.ok ? JSON.parse(text) : parseJson(text)

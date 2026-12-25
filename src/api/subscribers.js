@@ -1,7 +1,7 @@
 import { ApiError, request, usesMockApi } from "./client.js"
-import { createMockSubscriber, getMockCatalog } from "./mockSubscribers.js"
+import { createMockSubscriber, deleteMockSubscriber, getMockCatalog } from "./mockSubscribers.js"
 import { validateMsisdn } from "./msisdn.js"
-import { subscriberFields, validateCreateSubscriber } from "./subscriberConfig.js"
+import { subscriberFields, validateCreateSubscriber, validateDeleteSubscriber } from "./subscriberConfig.js"
 
 const path = "/api/v1/subscribers"
 export { subscriberFields }
@@ -51,4 +51,13 @@ export async function createSubscriber(body, signal) {
         throw new ApiError(201, "INVALID_RESPONSE", "Сервер вернул созданного абонента в неожиданном формате.")
     }
     return { text, subscriber }
+}
+
+export async function deleteSubscriber(msisdn, signal) {
+    if (usesMockApi) {
+        deleteMockSubscriber(msisdn)
+        return
+    }
+    validateDeleteSubscriber(msisdn)
+    await request(`${path}/${encodeURIComponent(msisdn)}?scope=catalog`, { method: "DELETE", signal })
 }

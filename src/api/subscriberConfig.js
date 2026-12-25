@@ -1,10 +1,12 @@
 import { ApiError } from "./client.js"
 
+const catalogMsisdnPattern = "7[0-9]{10}"
+
 export const subscriberNumberFields = [
     {
         name: "msisdn",
         label: "Номер абонента (MSISDN)",
-        pattern: "7[0-9]{10}",
+        pattern: catalogMsisdnPattern,
         maxlength: 11,
         hint: "11 цифр, начиная с 7",
     },
@@ -54,5 +56,11 @@ export function validateCreateSubscriber(body) {
 
     if (body.profile !== undefined && !subscriberProfiles.includes(body.profile)) {
         throw new ApiError(400, "INVALID_REQUEST", "Неизвестный профиль абонента.")
+    }
+}
+
+export function validateDeleteSubscriber(msisdn) {
+    if (typeof msisdn !== "string" || !new RegExp(`^${catalogMsisdnPattern}$`).test(msisdn)) {
+        throw new ApiError(400, "INVALID_REQUEST", "Укажите номер абонента из 11 цифр, начиная с 7.")
     }
 }

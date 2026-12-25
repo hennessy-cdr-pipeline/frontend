@@ -1,5 +1,5 @@
 import { ApiError } from "./client.js"
-import { subscriberDefaults, validateCreateSubscriber } from "./subscriberConfig.js"
+import { subscriberDefaults, validateCreateSubscriber, validateDeleteSubscriber } from "./subscriberConfig.js"
 
 const storageKey = "cdr-subscriber-catalog"
 
@@ -83,4 +83,14 @@ export function createMockSubscriber(body) {
 
     saveMockCatalog([...catalog, subscriber])
     return subscriber
+}
+
+export function deleteMockSubscriber(msisdn) {
+    validateDeleteSubscriber(msisdn)
+    const catalog = getMockCatalog()
+    const remaining = catalog.filter((subscriber) => subscriber.msisdn !== msisdn)
+    if (remaining.length === catalog.length) {
+        throw new ApiError(404, "NOT_FOUND", "Абонент не найден.")
+    }
+    saveMockCatalog(remaining)
 }

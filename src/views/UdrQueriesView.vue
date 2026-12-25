@@ -61,6 +61,7 @@ const pendingKey = ref(null)
 const error = ref("")
 const result = ref(null)
 const catalogRevision = ref(0)
+const invalidatedSubscriber = ref(null)
 let request
 
 function describePeriod({ month, from, to }) {
@@ -231,7 +232,10 @@ onUnmounted(() => request?.abort())
             </div>
         </section>
         <SubscriberCreate @refresh-catalog="catalogRevision++" />
-        <SubscriberDirectory :refresh-version="catalogRevision" />
-        <SubscriberLookup />
+        <SubscriberDirectory
+            :refresh-version="catalogRevision"
+            @invalidate-subscriber="invalidatedSubscriber = { msisdn: $event }"
+        />
+        <SubscriberLookup :invalidated-subscriber="invalidatedSubscriber" />
     </div>
 </template>
