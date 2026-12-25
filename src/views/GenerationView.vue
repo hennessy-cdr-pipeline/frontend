@@ -11,7 +11,7 @@ import {
     runConfigFingerprint,
     validateRunConfig,
 } from "@/api/runConfig.js"
-import { findCancelableStage } from "@/api/runStages.js"
+import { findCancelableStage, isSuccessfulRun } from "@/api/runStages.js"
 import DefectConfigEditor from "@/components/DefectConfigEditor.vue"
 import JsonPreview from "@/components/JsonPreview.vue"
 import LoadProfileEditor from "@/components/LoadProfileEditor.vue"
@@ -411,6 +411,13 @@ function downloadManifest() {
                             >
                                 Манифест
                             </button>
+                            <RouterLink
+                                v-if="isSuccessfulRun(run)"
+                                :to="{ name: 'events', query: { run_id: String(run.run_id) } }"
+                                class="btn btn-outline btn-sm"
+                            >
+                                События
+                            </RouterLink>
                         </div>
                     </div>
 

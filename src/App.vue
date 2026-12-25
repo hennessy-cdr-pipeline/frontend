@@ -4,6 +4,7 @@ import ApiHealth from "@/components/ApiHealth.vue"
 const sections = [
     { name: "generation", label: "Генерация и медиация", routerPath: "/generation" },
     { name: "udr-queries", label: "UDR запросы", routerPath: "/udr-queries" },
+    { name: "events", label: "События", routerPath: "/events" },
 ]
 </script>
 
