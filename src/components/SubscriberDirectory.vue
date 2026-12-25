@@ -1,5 +1,5 @@
 <script setup>
-import { onUnmounted, ref } from "vue"
+import { onUnmounted, ref, watch } from "vue"
 import { listSubscribers, subscriberFields } from "@/api/subscribers.js"
 import JsonPreview from "@/components/JsonPreview.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
@@ -8,23 +8,27 @@ const directory = ref(null)
 const view = ref("table")
 const loading = ref(false)
 const error = ref("")
-const lifecycle = new AbortController()
+const props = defineProps({ refreshVersion: { type: Number, required: true } })
+let request
 
 async function loadDirectory() {
-    if (loading.value) return
+    request?.abort()
+    const controller = new AbortController()
+    request = controller
     loading.value = true
     error.value = ""
     try {
-        const response = await listSubscribers(lifecycle.signal)
-        if (!lifecycle.signal.aborted) directory.value = response
+        const response = await listSubscribers(controller.signal)
+        if (!controller.signal.aborted) directory.value = response
     } catch (reason) {
-        if (!lifecycle.signal.aborted) error.value = reason.message
+        if (!controller.signal.aborted) error.value = reason.message
     } finally {
-        loading.value = false
+        if (request === controller) loading.value = false
     }
 }
 
-onUnmounted(() => lifecycle.abort())
+watch(() => props.refreshVersion, loadDirectory)
+onUnmounted(() => request?.abort())
 </script>
 
 <template>

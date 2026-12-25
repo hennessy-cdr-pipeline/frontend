@@ -1,3 +1,6 @@
+import { ApiError } from "./client.js"
+import { subscriberDefaults, validateCreateSubscriber } from "./subscriberConfig.js"
+
 const storageKey = "cdr-subscriber-catalog"
 
 const demoSubscribers = [
@@ -42,4 +45,42 @@ export function getMockCatalog() {
 
 export function saveMockCatalog(subscribers) {
     localStorage.setItem(storageKey, JSON.stringify(subscribers))
+}
+
+function uniqueNumber(prefix, length, used) {
+    const suffixLength = length - prefix.length
+    for (let suffix = 0; suffix < 10 ** suffixLength; suffix++) {
+        const number = prefix + String(suffix).padStart(suffixLength, "0")
+        if (!used.has(number)) return number
+    }
+    throw new ApiError(500, "INTERNAL_ERROR", "Не удалось подобрать свободный номер абонента.")
+}
+
+export function createMockSubscriber(body) {
+    validateCreateSubscriber(body)
+
+    const catalog = getMockCatalog()
+    const numbers = new Set(catalog.map(({ msisdn }) => msisdn))
+    const identities = new Set(catalog.map(({ imsi }) => imsi))
+    if (numbers.has(body.msisdn)) {
+        throw new ApiError(409, "INVALID_STATE", "Абонент с таким MSISDN уже существует.")
+    }
+    if (identities.has(body.imsi)) {
+        throw new ApiError(409, "INVALID_STATE", "Абонент с таким IMSI уже существует.")
+    }
+
+    const mcc = body.mcc ?? subscriberDefaults.mcc
+    const mnc = body.mnc ?? subscriberDefaults.mnc
+    const moscowOffsetMs = 3 * 60 * 60 * 1000
+    const subscriber = {
+        msisdn: body.msisdn ?? uniqueNumber("7", 11, numbers),
+        imsi: body.imsi ?? uniqueNumber(mcc + mnc, 15, identities),
+        mcc,
+        mnc,
+        registration_date: body.registration_date ?? new Date(Date.now() + moscowOffsetMs).toISOString().slice(0, 10),
+        profile: body.profile ?? subscriberDefaults.profile,
+    }
+
+    saveMockCatalog([...catalog, subscriber])
+    return subscriber
 }

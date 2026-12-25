@@ -1,9 +1,10 @@
 import { ApiError, request, usesMockApi } from "./client.js"
-import { getMockCatalog } from "./mockSubscribers.js"
+import { createMockSubscriber, getMockCatalog } from "./mockSubscribers.js"
 import { validateMsisdn } from "./msisdn.js"
+import { subscriberFields, validateCreateSubscriber } from "./subscriberConfig.js"
 
 const path = "/api/v1/subscribers"
-export const subscriberFields = ["msisdn", "imsi", "mcc", "mnc", "registration_date", "profile"]
+export { subscriberFields }
 
 function isSubscriber(item) {
     return subscriberFields.every((field) => typeof item?.[field] === "string")
@@ -34,4 +35,20 @@ export async function getSubscriber(msisdn, signal) {
         throw new ApiError(200, "INVALID_RESPONSE", "Сервер вернул информацию об абоненте в неожиданном формате.")
     }
     return { text }
+}
+
+export async function createSubscriber(body, signal) {
+    let text
+    if (usesMockApi) {
+        text = JSON.stringify(createMockSubscriber(body), null, 2)
+    } else {
+        validateCreateSubscriber(body)
+        text = await request(path, { method: "POST", body, signal, raw: true })
+    }
+
+    const subscriber = JSON.parse(text)
+    if (!isSubscriber(subscriber) || !Object.entries(body).every(([name, value]) => subscriber[name] === value)) {
+        throw new ApiError(201, "INVALID_RESPONSE", "Сервер вернул созданного абонента в неожиданном формате.")
+    }
+    return { text, subscriber }
 }
