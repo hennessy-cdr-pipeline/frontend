@@ -1,5 +1,26 @@
 <script setup>
+import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import ApiHealth from "@/components/ApiHealth.vue"
+
+const themeStorageKey = "cdr-theme"
+const systemPreference = window.matchMedia("(prefers-color-scheme: dark)")
+const systemTheme = ref(systemPreference.matches ? "dark" : "light")
+const storedTheme = localStorage.getItem(themeStorageKey)
+const preferredTheme = ref(["light", "dark"].includes(storedTheme) ? storedTheme : null)
+const theme = computed(() => preferredTheme.value ?? systemTheme.value)
+
+function systemThemeChanged(event) {
+    systemTheme.value = event.matches ? "dark" : "light"
+}
+
+function toggleTheme() {
+    preferredTheme.value = theme.value === "dark" ? "light" : "dark"
+    localStorage.setItem(themeStorageKey, preferredTheme.value)
+}
+
+watch(theme, (value) => (document.documentElement.dataset.theme = value), { immediate: true })
+onMounted(() => systemPreference.addEventListener("change", systemThemeChanged))
+onUnmounted(() => systemPreference.removeEventListener("change", systemThemeChanged))
 
 const sections = [
     { name: "generation", label: "Генерация и медиация", routerPath: "/generation" },
@@ -29,7 +50,12 @@ const sections = [
                         </RouterLink>
                     </div>
                 </nav>
-                <ApiHealth class="ms-auto justify-end" />
+                <div class="ms-auto flex flex-wrap items-center justify-end gap-3">
+                    <button type="button" class="btn btn-outline btn-sm shrink-0" @click="toggleTheme">
+                        {{ theme === "dark" ? "Светлая тема" : "Тёмная тема" }}
+                    </button>
+                    <ApiHealth class="justify-end" />
+                </div>
             </div>
         </header>
 
