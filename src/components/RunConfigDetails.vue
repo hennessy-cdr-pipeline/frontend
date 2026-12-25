@@ -8,7 +8,6 @@ const props = defineProps({
     seed: { type: [Number, String], required: true },
 })
 
-const fromManifest = computed(() => Object.hasOwn(props.config, "window"))
 const scheduleRows = computed(() =>
     Object.entries(weekdays).flatMap(([day, label]) =>
         (props.config.load_profile?.[day] ?? []).map((interval) => ({ day, label, ...interval })),
@@ -42,21 +41,11 @@ const scheduleRows = computed(() =>
             <dt class="text-base-content/70">Чистые данные</dt>
             <dd>{{ config.clean === undefined ? "—" : config.clean ? "Да" : "Нет" }}</dd>
         </div>
-        <div v-if="config.window !== undefined">
-            <dt class="text-base-content/70">Окно группировки файлов</dt>
-            <dd>{{ config.window }}</dd>
-        </div>
-        <div v-if="config.subscribers_sha256 !== undefined" class="min-w-0 lg:col-span-2">
-            <dt class="text-base-content/70">SHA-256 справочника абонентов</dt>
-            <dd class="break-all">{{ config.subscribers_sha256 }}</dd>
-        </div>
     </dl>
 
     <section class="mt-3 space-y-2 border-t border-base-300 pt-3" aria-label="Сохранённое расписание нагрузки">
         <h4 class="font-semibold">Недельное расписание нагрузки (МСК)</h4>
-        <p v-if="config.load_profile === undefined" class="text-base-content/70">
-            {{ fromManifest ? "Настройки расписания не сохранены." : "Штатное расписание." }}
-        </p>
+        <p v-if="config.load_profile === undefined" class="text-base-content/70">Штатное расписание.</p>
         <p v-else-if="scheduleRows.length === 0" class="text-base-content/70">Равномерная нагрузка.</p>
         <div v-else class="overflow-x-auto">
             <table class="table table-sm" aria-label="Интервалы нагрузки">
@@ -83,10 +72,7 @@ const scheduleRows = computed(() =>
     <section class="mt-3 space-y-2 border-t border-base-300 pt-3" aria-label="Сохранённые доли дефектов">
         <h4 class="font-semibold">Доли дефектов</h4>
         <p v-if="config.clean" class="text-base-content/70">Режим «Чистые данные» отключает все дефекты.</p>
-        <p v-if="fromManifest && config.defects === undefined" class="text-base-content/70">
-            Настройки долей дефектов не сохранены.
-        </p>
-        <dl v-else class="grid gap-3 sm:grid-cols-2">
+        <dl class="grid gap-3 sm:grid-cols-2">
             <div v-for="field in defectFields" :key="field.name">
                 <dt class="text-base-content/70">{{ field.label }}</dt>
                 <dd>
