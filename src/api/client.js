@@ -20,7 +20,7 @@ export function stringifyRun(value, space) {
     )
 }
 
-function parseJson(text) {
+export function parseJson(text) {
     return JSON.parse(text, (_key, value, context) => {
         const source = context?.source
         return typeof value === "number" && !Number.isSafeInteger(value) && /^-?\d+$/.test(source) ? source : value
