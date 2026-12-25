@@ -1,7 +1,5 @@
 import { ApiError } from "./client.js"
-import { mockRuns } from "./mockRuns.js"
-import { mockSubscribers } from "./mockSubscribers.js"
-import { isSuccessfulRun } from "./runStages.js"
+import { getMockReportRun } from "./mockRuns.js"
 
 const controlDate = "2026-04-01"
 const subscriberEvents = {
@@ -89,35 +87,16 @@ function report(subscriber, config, period, filters) {
     return result
 }
 
-async function reportConfig(runId) {
-    const { items: runs } = await mockRuns.list()
-    const selected =
-        runId === undefined
-            ? runs
-                  .filter(isSuccessfulRun)
-                  .reduce((latest, run) => (!latest || BigInt(run.run_id) > BigInt(latest.run_id) ? run : latest), null)
-            : runs.find(({ run_id }) => String(run_id) === runId)
-    if (!selected) {
-        if (runId !== undefined) throw new ApiError(404, "NOT_FOUND", "Запуск не найден.")
-        throw new ApiError(409, "INVALID_STATE", "Нет запусков с двумя успешными этапами.")
-    }
-    if (!isSuccessfulRun(selected)) {
-        throw new ApiError(409, "INVALID_STATE", "Выбранный запуск ещё не прошёл оба этапа успешно.")
-    }
-    const { config } = await mockRuns.get(selected.run_id)
-    return config
-}
-
 export async function listMockMonthlyUdr({ month, run_id, ...filters }) {
-    const config = await reportConfig(run_id)
+    const { config, subscribers } = getMockReportRun(run_id)
     const period = monthlyPeriod(month)
-    const items = mockSubscribers.map((subscriber) => report(subscriber, config, period, filters))
+    const items = subscribers.map((subscriber) => report(subscriber, config, period, filters))
     return { items: items.filter(({ source_record_count }) => source_record_count > 0) }
 }
 
 export async function getMockSubscriberUdr(msisdn, { month, from = null, to = null, run_id, ...filters }) {
-    const config = await reportConfig(run_id)
-    const subscriber = mockSubscribers.find((item) => item.msisdn === msisdn)
+    const { config, subscribers } = getMockReportRun(run_id)
+    const subscriber = subscribers.find((item) => item.msisdn === msisdn)
     if (!subscriber) throw new ApiError(404, "NOT_FOUND", "Абонент не найден.")
 
     return report(subscriber, config, month ? monthlyPeriod(month) : { from, to }, filters)

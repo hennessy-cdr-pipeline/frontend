@@ -1,6 +1,7 @@
 import { ApiError } from "./client.js"
+import { getDemoSubscribers, getMockCatalog } from "./mockSubscribers.js"
 import { defaultDays, defaultSeed, runConfigFingerprint, validateRunConfig } from "./runConfig.js"
-import { findCancelableStage } from "./runStages.js"
+import { findCancelableStage, isSuccessfulRun } from "./runStages.js"
 
 const storageKey = "cdr-generation-runs"
 const stageDuration = { generation: 5000, mediation: 4000 }
@@ -16,7 +17,7 @@ function withDefaults(config) {
     return { seed: defaultSeed, days: defaultDays, clean: false, ...config }
 }
 
-function makeRun(runId, { request_id, config }, status = "running", now = Date.now()) {
+function makeRun(runId, { request_id, config }, subscribers, status = "running", now = Date.now()) {
     const timestamp = new Date(now).toISOString()
     return {
         run_id: runId,
@@ -24,6 +25,7 @@ function makeRun(runId, { request_id, config }, status = "running", now = Date.n
         submitted_config: structuredClone(config),
         seed: config.seed ?? defaultSeed,
         config: withDefaults(structuredClone(config)),
+        subscriber_snapshot: structuredClone(subscribers),
         created_at: timestamp,
         stages: [
             {
@@ -114,15 +116,16 @@ function advanceRun(run, now) {
 
 function demoRuns() {
     const config = { voice_count: 600, sms_count: 400, start_date: "2026-04-01", days: 30, clean: false }
+    const subscribers = getDemoSubscribers()
     const now = Date.now()
-    const finished = makeRun(1, { request_id: "demo-completed", config }, "running", now - 120000)
+    const finished = makeRun(1, { request_id: "demo-completed", config }, subscribers, "running", now - 120000)
     completeStage(finished, generation(finished), now - 115000)
     const mediation = finished.stages[1]
     startStage(mediation, now - 115000)
     completeStage(finished, mediation, now - 111000)
-    const failed = makeRun(2, { request_id: failedGenerationId, config }, "running", now - 60000)
+    const failed = makeRun(2, { request_id: failedGenerationId, config }, subscribers, "running", now - 60000)
     failStage(generation(failed), now - 55000)
-    const mediationFailure = makeRun(3, { request_id: failedMediationId, config }, "running", now - 30000)
+    const mediationFailure = makeRun(3, { request_id: failedMediationId, config }, subscribers, "running", now - 30000)
     completeStage(mediationFailure, generation(mediationFailure), now - 25000)
     startStage(mediationFailure.stages[1], now - 25000)
     failStage(mediationFailure.stages[1], now - 21000)
@@ -151,12 +154,29 @@ function findRun(runs, id) {
     return run
 }
 
+export function getMockReportRun(runId) {
+    const runs = readRuns()
+    const run =
+        runId === undefined
+            ? runs
+                  .filter(isSuccessfulRun)
+                  .reduce((latest, run) => (!latest || BigInt(run.run_id) > BigInt(latest.run_id) ? run : latest), null)
+            : findRun(runs, runId)
+
+    if (!run) throw new ApiError(409, "INVALID_STATE", "Нет запусков с двумя успешными этапами.")
+    if (!isSuccessfulRun(run)) {
+        throw new ApiError(409, "INVALID_STATE", "Выбранный запуск ещё не прошёл оба этапа успешно.")
+    }
+
+    return { config: run.config, subscribers: run.subscriber_snapshot }
+}
+
 export const mockRuns = {
     async list() {
-        return { items: readRuns().map(({ config, submitted_config, ...summary }) => summary) }
+        return { items: readRuns().map(({ config, submitted_config, subscriber_snapshot, ...summary }) => summary) }
     },
     async get(id) {
-        const { submitted_config, ...details } = findRun(readRuns(), id)
+        const { submitted_config, subscriber_snapshot, ...details } = findRun(readRuns(), id)
         return details
     },
     async create(request) {
@@ -178,8 +198,13 @@ export const mockRuns = {
             return { run_id: existing.run_id, status: generation(existing).status }
         }
 
+        const subscribers = getMockCatalog()
+        if (subscribers.length === 0) {
+            throw new ApiError(409, "INVALID_STATE", "Текущий справочник абонентов пуст.")
+        }
+
         const id = (runs[0]?.run_id ?? 0) + 1
-        runs.unshift(makeRun(id, request))
+        runs.unshift(makeRun(id, request, subscribers))
         saveRuns(runs)
         return { run_id: id, status: "running" }
     },

@@ -1,5 +1,5 @@
 import { ApiError, request, usesMockApi } from "./client.js"
-import { mockSubscribers } from "./mockSubscribers.js"
+import { getMockCatalog } from "./mockSubscribers.js"
 import { validateMsisdn } from "./msisdn.js"
 
 const path = "/api/v1/subscribers"
@@ -11,7 +11,7 @@ function isSubscriber(item) {
 
 export async function listSubscribers(signal) {
     const text = usesMockApi
-        ? JSON.stringify({ items: mockSubscribers }, null, 2)
+        ? JSON.stringify({ items: getMockCatalog() }, null, 2)
         : await request(path, { signal, raw: true })
     const { items } = JSON.parse(text) ?? {}
     if (!Array.isArray(items) || !items.every(isSubscriber)) {
@@ -23,7 +23,7 @@ export async function listSubscribers(signal) {
 export async function getSubscriber(msisdn, signal) {
     validateMsisdn(msisdn)
     if (usesMockApi) {
-        const subscriber = mockSubscribers.find((item) => item.msisdn === msisdn)
+        const subscriber = getMockCatalog().find((item) => item.msisdn === msisdn)
         if (!subscriber) throw new ApiError(404, "NOT_FOUND", "Абонент не найден.")
         return { text: JSON.stringify(subscriber, null, 2) }
     }
