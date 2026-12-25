@@ -1,5 +1,5 @@
 <script setup>
-import { onUnmounted, ref } from "vue"
+import { onUnmounted, ref, watch } from "vue"
 import { msisdnPattern } from "@/api/msisdn.js"
 import { getSubscriber } from "@/api/subscribers.js"
 import JsonPreview from "@/components/JsonPreview.vue"
@@ -8,28 +8,47 @@ const msisdn = ref("")
 const result = ref(null)
 const loading = ref(false)
 const error = ref("")
-const lifecycle = new AbortController()
+const props = defineProps({ invalidatedSubscriber: { type: Object, default: null } })
+let request
+let requestedMsisdn
 
 async function loadSubscriber() {
     if (loading.value) return
     const number = msisdn.value
+    const controller = new AbortController()
+    request = controller
+    requestedMsisdn = number
     loading.value = true
     error.value = ""
     result.value = null
 
     try {
-        const response = await getSubscriber(number, lifecycle.signal)
-        if (!lifecycle.signal.aborted) result.value = { ...response, msisdn: number }
+        const response = await getSubscriber(number, controller.signal)
+        if (!controller.signal.aborted) result.value = { ...response, msisdn: number }
     } catch (reason) {
-        if (!lifecycle.signal.aborted) {
+        if (!controller.signal.aborted) {
             error.value = reason.status === 404 ? "Абонент не найден." : reason.message
         }
     } finally {
-        loading.value = false
+        if (request === controller) {
+            request = undefined
+            loading.value = false
+        }
     }
 }
 
-onUnmounted(() => lifecycle.abort())
+watch(
+    () => props.invalidatedSubscriber,
+    (subscriber) => {
+        if (subscriber?.msisdn !== requestedMsisdn) return
+        request?.abort()
+        request = undefined
+        loading.value = false
+        result.value = null
+        error.value = ""
+    },
+)
+onUnmounted(() => request?.abort())
 </script>
 
 <template>

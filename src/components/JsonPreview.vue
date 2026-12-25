@@ -15,25 +15,25 @@ const highlighted = computed(() => hljs.highlight(formatted.value, { language: "
 
 <template>
     <pre
-        class="overflow-auto rounded-lg bg-slate-950 p-4 text-sm text-slate-200"
+        class="overflow-auto rounded-lg border border-base-300 bg-base-200 p-4 text-sm text-base-content"
         tabindex="0"
     ><code v-html="highlighted"></code></pre>
 </template>
 
 <style scoped>
 :deep(.hljs-attr) {
-    color: var(--color-sky-300);
+    color: light-dark(var(--color-sky-800), var(--color-sky-300));
 }
 
 :deep(.hljs-string) {
-    color: var(--color-emerald-300);
+    color: light-dark(var(--color-emerald-800), var(--color-emerald-300));
 }
 
 :deep(.hljs-number) {
-    color: var(--color-amber-300);
+    color: light-dark(var(--color-amber-800), var(--color-amber-300));
 }
 
 :deep(.hljs-literal) {
-    color: var(--color-violet-300);
+    color: light-dark(var(--color-violet-800), var(--color-violet-300));
 }
 </style>

@@ -3,6 +3,7 @@ import { computed, onUnmounted, reactive, ref } from "vue"
 import { msisdnPattern } from "@/api/msisdn.js"
 import { getMonthlyUdr, getSubscriberUdr } from "@/api/udr.js"
 import JsonPreview from "@/components/JsonPreview.vue"
+import SubscriberCreate from "@/components/SubscriberCreate.vue"
 import SubscriberDirectory from "@/components/SubscriberDirectory.vue"
 import SubscriberLookup from "@/components/SubscriberLookup.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
@@ -59,6 +60,8 @@ const requestKey = computed(() => JSON.stringify(parameters.value))
 const pendingKey = ref(null)
 const error = ref("")
 const result = ref(null)
+const catalogRevision = ref(0)
+const invalidatedSubscriber = ref(null)
 let request
 
 function describePeriod({ month, from, to }) {
@@ -228,7 +231,11 @@ onUnmounted(() => request?.abort())
                 <JsonPreview :text="result.text" class="max-h-96" aria-label="JSON-ответ UDR" />
             </div>
         </section>
-        <SubscriberDirectory />
-        <SubscriberLookup />
+        <SubscriberCreate @refresh-catalog="catalogRevision++" />
+        <SubscriberDirectory
+            :refresh-version="catalogRevision"
+            @invalidate-subscriber="invalidatedSubscriber = { msisdn: $event }"
+        />
+        <SubscriberLookup :invalidated-subscriber="invalidatedSubscriber" />
     </div>
 </template>

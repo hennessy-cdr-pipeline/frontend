@@ -4,6 +4,7 @@ const routes = [
     { path: "/", redirect: "/generation" },
     { path: "/generation", name: "generation", component: () => import("@/views/GenerationView.vue") },
     { path: "/udr-queries", name: "udr-queries", component: () => import("@/views/UdrQueriesView.vue") },
+    { path: "/events", name: "events", component: () => import("@/views/EventsView.vue") },
 ]
 
 const router = createRouter({

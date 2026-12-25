@@ -20,7 +20,7 @@ export function stringifyRun(value, space) {
     )
 }
 
-function parseJson(text) {
+export function parseJson(text) {
     return JSON.parse(text, (_key, value, context) => {
         const source = context?.source
         return typeof value === "number" && !Number.isSafeInteger(value) && /^-?\d+$/.test(source) ? source : value
@@ -49,6 +49,8 @@ export async function request(path, { method = "GET", body, signal, raw = false,
         if (timeout.aborted) throw new ApiError(0, "TIMEOUT", "Сервер не ответил вовремя.")
         throw new ApiError(0, "NETWORK_ERROR", "Не удалось связаться с сервером.")
     }
+
+    if (response.status === 204) return raw ? "" : null
 
     let data
     try {

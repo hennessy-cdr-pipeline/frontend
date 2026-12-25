@@ -1,16 +1,45 @@
 <script setup>
 import { onMounted, onUnmounted, reactive, ref } from "vue"
+import { defectFields } from "@/api/defectConfig.js"
 import { runsApi } from "@/api/runs.js"
-import { int32Max, validateRunConfig } from "@/api/runConfig.js"
-import { findCancelableStage } from "@/api/runStages.js"
+import {
+    daysMax,
+    daysMin,
+    defaultDays,
+    defaultSeed,
+    int32Max,
+    runConfigFingerprint,
+    validateRunConfig,
+} from "@/api/runConfig.js"
+import { findCancelableStage, isRunInProgress, isSuccessfulRun } from "@/api/runStages.js"
+import DefectConfigEditor from "@/components/DefectConfigEditor.vue"
 import JsonPreview from "@/components/JsonPreview.vue"
+import LoadProfileEditor from "@/components/LoadProfileEditor.vue"
+import RunConfigDetails from "@/components/RunConfigDetails.vue"
 import { downloadJson } from "@/utils/downloadJson.js"
 
-const form = reactive({ seed: "42", voice_count: 600, sms_count: 400, start_date: "", days: 30, clean: false })
+const form = reactive({
+    seed: String(defaultSeed),
+    voice_count: 600,
+    sms_count: 400,
+    start_date: "",
+    days: 30,
+    clean: false,
+})
+const customLoadProfile = ref(false)
+const loadProfile = ref({})
+const defects = ref(Object.fromEntries(defectFields.map(({ name }) => [name, ""])))
 const countFields = [
-    { name: "voice_count", label: "Количество звонков", min: 0, required: true },
-    { name: "sms_count", label: "Количество SMS", min: 0, required: true },
-    { name: "days", label: "Количество дней", min: 1, required: false },
+    { name: "voice_count", label: "Количество звонков за весь период", min: 0, max: int32Max, required: true },
+    { name: "sms_count", label: "Количество SMS за весь период", min: 0, max: int32Max, required: true },
+    {
+        name: "days",
+        label: "Количество дней",
+        min: daysMin,
+        max: daysMax,
+        placeholder: `По умолчанию ${defaultDays}`,
+        required: false,
+    },
 ]
 const statuses = {
     pending: { label: "В ожидании", color: "badge-ghost" },
@@ -80,7 +109,7 @@ async function refreshRuns() {
 
 function schedulePoll() {
     window.clearTimeout(poll)
-    if (!refreshing.value && !document.hidden && runs.value.some((run) => findCancelableStage(run.stages))) {
+    if (!refreshing.value && !document.hidden && runs.value.some(isRunInProgress)) {
         poll = window.setTimeout(refreshRuns, 3000)
     }
 }
@@ -99,9 +128,22 @@ onUnmounted(() => {
 })
 
 function createConfig() {
-    const { seed, days, ...config } = form
+    const { seed, days, voice_count, sms_count, start_date, clean } = form
+    const config = { voice_count, sms_count, start_date, clean }
     if (days !== "") config.days = days
     if (seed !== "") config.seed = seed
+    if (customLoadProfile.value) {
+        config.load_profile = Object.fromEntries(
+            Object.entries(loadProfile.value).map(([day, intervals]) => [
+                day,
+                intervals.map((interval) => ({ ...interval })),
+            ]),
+        )
+    }
+    if (!clean) {
+        const selectedDefects = Object.fromEntries(Object.entries(defects.value).filter(([, value]) => value !== ""))
+        if (Object.keys(selectedDefects).length > 0) config.defects = selectedDefects
+    }
 
     const error = validateRunConfig(config)
     if (error) throw new Error(error)
@@ -125,7 +167,7 @@ async function startGeneration() {
     let fingerprint
     try {
         const config = createConfig()
-        fingerprint = JSON.stringify(config)
+        fingerprint = runConfigFingerprint(config)
         let requestId = unconfirmedCreates.get(fingerprint)
         if (!requestId) {
             const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -249,7 +291,7 @@ function downloadManifest() {
             <form class="mt-5 space-y-5" @submit.prevent="startGeneration">
                 <div class="grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
                     <label class="fieldset">
-                        <span class="text-sm font-medium">Дата начала</span>
+                        <span class="text-sm font-medium">Дата начала (МСК)</span>
                         <input
                             v-model="form.start_date"
                             class="input w-full"
@@ -267,7 +309,8 @@ function downloadManifest() {
                             type="number"
                             :name="field.name"
                             :min="field.min"
-                            :max="int32Max"
+                            :max="field.max"
+                            :placeholder="field.placeholder"
                             :required="field.required"
                             step="1"
                         />
@@ -280,6 +323,7 @@ function downloadManifest() {
                             name="seed"
                             inputmode="numeric"
                             maxlength="20"
+                            :placeholder="`По умолчанию ${defaultSeed}`"
                         />
                     </label>
                     <label class="flex items-center gap-3 self-end py-2 text-sm font-medium">
@@ -287,6 +331,9 @@ function downloadManifest() {
                         Чистые данные
                     </label>
                 </div>
+
+                <LoadProfileEditor v-model="loadProfile" v-model:enabled="customLoadProfile" />
+                <DefectConfigEditor v-model="defects" :clean="form.clean" />
 
                 <div class="flex flex-wrap items-center gap-3">
                     <button class="btn btn-primary" type="submit" :disabled="creating">
@@ -364,6 +411,13 @@ function downloadManifest() {
                             >
                                 Манифест
                             </button>
+                            <RouterLink
+                                v-if="isSuccessfulRun(run)"
+                                :to="{ name: 'events', query: { run_id: String(run.run_id) } }"
+                                class="btn btn-outline btn-sm"
+                            >
+                                События
+                            </RouterLink>
                         </div>
                     </div>
 
@@ -383,32 +437,7 @@ function downloadManifest() {
                     <div v-if="details?.id === run.run_id" class="mt-4 rounded-lg bg-base-200 p-4 text-sm">
                         <p v-if="details.error" role="alert" class="text-error">{{ details.error }}</p>
                         <template v-else-if="details.data">
-                            <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                <div>
-                                    <dt class="text-base-content/70">Дата начала</dt>
-                                    <dd>{{ details.data.config.start_date }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Количество дней</dt>
-                                    <dd>{{ details.data.config.days ?? "—" }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Seed</dt>
-                                    <dd>{{ run.seed }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Звонки</dt>
-                                    <dd>{{ details.data.config.voice_count }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">SMS</dt>
-                                    <dd>{{ details.data.config.sms_count }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="text-base-content/70">Чистые данные</dt>
-                                    <dd>{{ details.data.config.clean ? "Да" : "Нет" }}</dd>
-                                </div>
-                            </dl>
+                            <RunConfigDetails :config="details.data.config" :seed="details.data.seed" />
                             <ul class="mt-3 space-y-1 border-t border-base-300 pt-3">
                                 <li v-for="stage in run.stages" :key="stage.stage">
                                     <strong>{{ stageNames[stage.stage] ?? stage.stage }}</strong>
