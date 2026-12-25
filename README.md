@@ -5,7 +5,6 @@
 - Vite
 - Vue.js using javascript
 - Vue Router
-- Pinia
 - Tailwind CSS and daisyUI
 
 ## Запуск
