@@ -11,7 +11,7 @@ import {
     runConfigFingerprint,
     validateRunConfig,
 } from "@/api/runConfig.js"
-import { findCancelableStage, isSuccessfulRun } from "@/api/runStages.js"
+import { findCancelableStage, isRunInProgress, isSuccessfulRun } from "@/api/runStages.js"
 import DefectConfigEditor from "@/components/DefectConfigEditor.vue"
 import JsonPreview from "@/components/JsonPreview.vue"
 import LoadProfileEditor from "@/components/LoadProfileEditor.vue"
@@ -109,7 +109,7 @@ async function refreshRuns() {
 
 function schedulePoll() {
     window.clearTimeout(poll)
-    if (!refreshing.value && !document.hidden && runs.value.some((run) => findCancelableStage(run.stages))) {
+    if (!refreshing.value && !document.hidden && runs.value.some(isRunInProgress)) {
         poll = window.setTimeout(refreshRuns, 3000)
     }
 }
